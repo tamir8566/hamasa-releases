@@ -169,8 +169,22 @@ object FoodText {
         "על", "ועל", "כל", "כול", "בכל", "מהם", "מהן", "מעל", "בתוך", "במסעדה", "מסעדה", "אמא", "אבא", "סבתא", "סבא", "דודה", "חבר", "חברה", "ביתי", "ביתית", "מהבית", "טעים", "טעימה"
     )
 
+    /** Filler words that still tell foods apart inside a name ("לחם מלא", "עוגה ביתית"). */
+    private val KEEP_IN_NAME: Set<String> = setOf("מלא", "מלאה", "ביתי", "ביתית")
+
     /** One-letter Hebrew prefixes glued to a word: ו, ה, ב, ל, מ, ש, כ ("והחומוס", "בפיתה"). */
     const val PREFIXES = "והבלמשכ"
+
+    /**
+     * The key of "the same food" (owner request 2026-12-02: "סרוולד" was saved four times): the name without
+     * amounts, units, portion words and filler words, the words in order. "3 פרוסות סרוולד", "סרוולד" and
+     * "פרוסת סרוולד" share one key; "קוטג׳ 5%" and "קוטג׳ 9%" do not. Empty when nothing is left.
+     */
+    fun canonical(name: String): String =
+        norm(name).split(' ').filter { w ->
+            w.isNotEmpty() && w !in PORTION_WORDS && gramsOf(w) == null && (w !in FILLER || w in KEEP_IN_NAME) && number(w) == null &&
+                !w.all { it.isDigit() || it == '.' }
+        }.sorted().joinToString(" ")
 
     private fun finalForm(stem: String): String {
         if (stem.isEmpty()) return stem
@@ -232,6 +246,18 @@ class FoodIndex(val facts: List<FoodFact>) {
         }
     }
 
+    /** Same food by [FoodText.canonical]: the latest fact wins (his rows come last). */
+    private val byCanon = HashMap<String, FoodFact>()
+
+    init {
+        for (f in facts) {
+            for (n in listOf(f.nameHe) + f.aliases) {
+                val c = FoodText.canonical(n)
+                if (c.isNotEmpty() && (f.origin != FoodFact.ORIGIN_SEED || !byCanon.containsKey(c))) byCanon[c] = f
+            }
+        }
+    }
+
     private fun latest(f: FoodFact): FoodFact = byName[FoodText.norm(f.nameHe)] ?: f
 
     /** The food called [name] (exact name or alias, or its plural), or null. Never a guess by similarity. */
@@ -240,6 +266,9 @@ class FoodIndex(val facts: List<FoodFact>) {
         if (key.isEmpty()) return null
         byKey[key]?.let { return latest(it) }
         for (c in FoodText.singulars(key)) byKey[c]?.let { return latest(it) }
+        // "3 פרוסות סרוולד" is the food "סרוולד"
+        val canon = FoodText.canonical(key)
+        if (canon.isNotEmpty() && canon != key) byCanon[canon]?.let { return latest(it) }
         return null
     }
 
@@ -459,6 +488,50 @@ class FoodIndex(val facts: List<FoodFact>) {
     }
 
     companion object {
+        /** Most aliases a merged row keeps. */
+        const val MAX_ALIASES = 12
+
+        /**
+         * His rows with one row per food (owner request 2026-12-02): a LEARNED row that the built-in base already
+         * has goes; rows that are the same food ([FoodText.canonical]) become one, the one he wrote by hand first,
+         * else the newest, and the other names stay as its aliases so they are still found. Order kept.
+         */
+        fun tidy(user: List<FoodFact>, seed: List<FoodFact>): List<FoodFact> {
+            val seedKeys = HashSet<String>()
+            for (f in seed) for (n in listOf(f.nameHe) + f.aliases) {
+                seedKeys.add(FoodText.norm(n))
+                FoodText.canonical(n).takeIf { it.isNotEmpty() }?.let { seedKeys.add(it) }
+            }
+            val mine = user.filter { f ->
+                f.origin == FoodFact.ORIGIN_EDITED ||
+                    (FoodText.norm(f.nameHe) !in seedKeys && FoodText.canonical(f.nameHe).let { it.isEmpty() || it !in seedKeys })
+            }
+            fun keyOf(f: FoodFact): String = FoodText.canonical(f.nameHe).ifEmpty { "=" + FoodText.norm(f.nameHe) }
+            val groups = LinkedHashMap<String, MutableList<Int>>()
+            mine.forEachIndexed { i, f -> groups.getOrPut(keyOf(f)) { ArrayList() }.add(i) }
+            val keepAt = HashMap<Int, FoodFact>()
+            for (idxs in groups.values) {
+                val rows = idxs.map { mine[it] }
+                val keptIdx = idxs.lastOrNull { mine[it].origin == FoodFact.ORIGIN_EDITED } ?: idxs.last()
+                var kept = mine[keptIdx]
+                // the shown name: his own when he wrote the row, else the plainest one ("סרוולד", not "3 פרוסות סרוולד")
+                if (kept.origin != FoodFact.ORIGIN_EDITED) {
+                    val plain = rows.map { it.nameHe }
+                        .filter { n -> FoodText.norm(n).split(' ').sorted().joinToString(" ") == FoodText.canonical(n) }
+                        .minByOrNull { it.length }
+                    if (plain != null) kept = kept.copy(nameHe = plain)
+                }
+                val own = FoodText.norm(kept.nameHe)
+                val names = LinkedHashMap<String, String>()
+                for (r in rows) for (n in kept.aliases + listOf(r.nameHe) + r.aliases) {
+                    val k = FoodText.norm(n)
+                    if (k.isNotEmpty() && k != own && !names.containsKey(k)) names[k] = n.trim()
+                }
+                keepAt[keptIdx] = kept.copy(aliases = names.values.take(MAX_ALIASES))
+            }
+            return mine.indices.mapNotNull { keepAt[it] }
+        }
+
         private val SOUND_ALIKE = listOf("טת", "כק", "סש", "אע", "וב", "חכ")
         const val MAX_WORDS = 6
         const val MAX_ITEMS = 12

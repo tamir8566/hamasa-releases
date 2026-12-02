@@ -54,13 +54,24 @@ object FoodBaseStore {
         synchronized(this) {
             if (loaded) return
             val s = sp()
-            if (s != null) _user.value = runCatching { decode(s.getString(K_ROWS, "") ?: "") }.getOrDefault(emptyList())
+            if (s != null) {
+                val raw = runCatching { decode(s.getString(K_ROWS, "") ?: "") }.getOrDefault(emptyList())
+                // rows saved before the merge rule (owner request 2026-12-02) are merged once on reading
+                val tidy = runCatching { FoodIndex.tidy(raw, FoodSeed.facts) }.getOrDefault(raw)
+                _user.value = tidy
+                if (tidy.size != raw.size || tidy != raw) {
+                    runCatching { s.edit().putString(K_ROWS, encode(tidy)).apply() }
+                    loaded = true
+                    pushSoon()
+                }
+            }
             loaded = true
         }
     }
 
     private fun save(list: List<FoodFact>) {
-        var kept = list
+        // one row per food, always (see FoodIndex.tidy)
+        var kept = runCatching { FoodIndex.tidy(list, FoodSeed.facts) }.getOrDefault(list)
         if (kept.size > MAX_USER) {
             var extra = kept.size - MAX_USER
             kept = kept.filter { f ->
