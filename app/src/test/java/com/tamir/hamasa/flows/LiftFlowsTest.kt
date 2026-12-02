@@ -23,7 +23,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
@@ -87,6 +87,15 @@ class LiftFlowsTest {
             if (System.currentTimeMillis() - start > 25_000L) fail("[$flow] step '$step' not reached")
             pump(100)
         }
+    }
+
+    /** Scrolls the screen by [dy] with the semantics action: performScrollTo would wait for a clock that only
+     *  moves by hand here (see SystemFlowsTest) and hang the run. */
+    private fun scrollDown(dy: Float) {
+        runCatching {
+            composeRule.onAllNodes(hasScrollAction())[0].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, dy) }
+        }
+        pump(600)
     }
 
     private fun shot(name: String) {
@@ -181,8 +190,8 @@ class LiftFlowsTest {
         waitFor(flow, "the lift card") { count(hasTestTag("month_lift")) > 0 }
         pump(2_500)   // the count-up and the plates
         shot("lift_01_top")
-        composeRule.onAllNodes(hasTestTag("month_lift"))[0].performScrollTo()
-        pump(400)
+        println("[flow-step] $flow: the lift card")
+        scrollDown(650f)
         assertTrue("[$flow] 9.8 tons", count(hasTestTag("month_lift_number") and hasText("9.8")) > 0)
         assertTrue("[$flow] the unit", count(hasText("טון")) > 0)
         assertTrue("[$flow] compared: 9.8 t / 2.3 t rhinos", count(hasTestTag("month_lift_compare") and hasText("כמו 4.3 קרנפים")) > 0)
@@ -192,12 +201,10 @@ class LiftFlowsTest {
         shot("lift_02_card")
 
         println("[flow-step] $flow: the colored tiles")
-        composeRule.onAllNodes(hasText("הרצף הטוב"))[0].performScrollTo()
-        pump(800)
+        scrollDown(700f)
         shot("lift_03_tiles")
 
         println("[flow-step] $flow: the month before")
-        composeRule.onAllNodes(hasText("החודש הקודם"))[0].performScrollTo()
         composeRule.onAllNodes(hasText("החודש הקודם"))[0].performSemanticsAction(SemanticsActions.OnClick)
         pump(600)
         waitFor(flow, "the month before loaded") { count(hasTestTag("month_lift_number") and hasText("4.9")) > 0 }

@@ -65,7 +65,7 @@ fun AiSettingsCard() {
             Text("בינה מלאכותית", color = HColors.Gold, fontSize = 18.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.height(4.dp))
             Text(
-                "ג'מיני עונה על הערכת ארוחות, הערות לג'ים ברו והשורות של שמביולוק, דרך השרת.",
+                com.tamir.hamasa.domain.game.CharacterNames.g("ג'מיני עונה על הערכת ארוחות, הערות לג'ים ברו והשורות של שמביולוק, דרך השרת."),
                 color = HColors.ParchmentDim, fontSize = 13.sp
             )
             Spacer(Modifier.height(10.dp))

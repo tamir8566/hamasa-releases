@@ -2,11 +2,6 @@ package com.tamir.hamasa.ui.progress
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -21,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,16 +46,10 @@ private const val PLATES_PER_ROW = 10
  */
 @Composable
 internal fun MonthLiftCard(kg: Double, prevKg: Double, prevMonthHe: String) {
-    val shine = rememberInfiniteTransition(label = "lift_shine")
-    val shift by shine.animateFloat(
-        initialValue = 0f, targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(4_000, easing = LinearEasing), RepeatMode.Reverse),
-        label = "lift_shine_shift"
-    )
     val grad = Brush.linearGradient(
         colors = listOf(HColors.Ember, HColors.Gold, HColors.Legendary),
         start = Offset(0f, 0f),
-        end = Offset(900f + 700f * shift, 700f - 400f * shift)
+        end = Offset(1200f, 500f)
     )
     Box(
         Modifier

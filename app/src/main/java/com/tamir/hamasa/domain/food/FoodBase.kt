@@ -261,26 +261,32 @@ class FoodIndex(val facts: List<FoodFact>) {
     private fun latest(f: FoodFact): FoodFact = byName[FoodText.norm(f.nameHe)] ?: f
 
     /** The food called [name] (exact name or alias, or its plural), or null. Never a guess by similarity. */
-    fun find(name: String): FoodFact? {
+    fun find(name: String): FoodFact? = find(name, loose = true)
+
+    /**
+     * [loose] = also a name variant ("3 פרוסות סרוולד" -> "סרוולד"). The sentence reader asks without it: there the
+     * amount is read on its own, and "אנטריקוט 300 גרם" must not become the food "אנטריקוט" at its usual portion.
+     */
+    private fun find(name: String, loose: Boolean): FoodFact? {
         val key = FoodText.norm(name)
         if (key.isEmpty()) return null
         byKey[key]?.let { return latest(it) }
         for (c in FoodText.singulars(key)) byKey[c]?.let { return latest(it) }
         // "3 פרוסות סרוולד" is the food "סרוולד"
         val canon = FoodText.canonical(key)
-        if (canon.isNotEmpty() && canon != key) byCanon[canon]?.let { return latest(it) }
+        if (loose && canon.isNotEmpty() && canon != key) byCanon[canon]?.let { return latest(it) }
         return null
     }
 
     private fun findWords(words: List<String>): FoodFact? {
         if (words.contains(",")) return null
-        find(words.joinToString(" "))?.let { return it }
+        find(words.joinToString(" "), loose = false)?.let { return it }
         // "ואורז", "והחומוס", "בפיתה": up to two prefix letters glued to the first word
         var first = words[0]
         for (k in 0 until 2) {
             if (first.length <= 2 || first[0] !in FoodText.PREFIXES) break
             first = first.substring(1)
-            find((listOf(first) + words.drop(1)).joinToString(" "))?.let { return it }
+            find((listOf(first) + words.drop(1)).joinToString(" "), loose = false)?.let { return it }
         }
         return null
     }
