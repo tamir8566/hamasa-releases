@@ -28,8 +28,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tamir.hamasa.data.AppGraph
 import com.tamir.hamasa.data.ai.AiClient
-import com.tamir.hamasa.data.ai.ClaudeConfig
-import com.tamir.hamasa.data.ai.GeminiConfig
 import com.tamir.hamasa.data.prefs.Profile
 import com.tamir.hamasa.ui.theme.HColors
 import kotlinx.coroutines.delay
@@ -52,7 +50,6 @@ fun AiSettingsCard() {
         }
     }
 
-    val choice = profile.aiProvider
     // read the fields again on every tick
     val lastProvider = remember(tick, testing) { AiClient.lastProvider }
     val lastOkAt = remember(tick, testing) { AiClient.lastOkAt }
@@ -68,30 +65,12 @@ fun AiSettingsCard() {
             Text("בינה מלאכותית", color = HColors.Gold, fontSize = 18.sp, fontWeight = FontWeight.Black)
             Spacer(Modifier.height(4.dp))
             Text(
-                com.tamir.hamasa.domain.game.CharacterNames.g("מי עונה קודם: הערכת ארוחות, הערות לג'ים ברו, והשורות של שמביולוק. אם הוא לא עונה, השני מנסה."),
+                "ג'מיני עונה על הערכת ארוחות, הערות לג'ים ברו והשורות של שמביולוק, דרך השרת.",
                 color = HColors.ParchmentDim, fontSize = 13.sp
             )
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProviderOption("אוטומטי", choice == "auto", Modifier.weight(1f)) { setProvider(scope, "auto") }
-                ProviderOption("Claude", choice == "claude", Modifier.weight(1f)) { setProvider(scope, "claude") }
-                ProviderOption("ג'מיני", choice == "gemini", Modifier.weight(1f)) { setProvider(scope, "gemini") }
-            }
             Spacer(Modifier.height(10.dp))
-            Text(
-                if (ClaudeConfig.enabled || GeminiConfig.enabled)
-                    "קודם דרך השרת. אם הוא לא זמין, ישירות: מפתח Claude " + (if (ClaudeConfig.enabled) "יש" else "אין") +
-                        ", מפתח ג'מיני " + (if (GeminiConfig.enabled) "יש" else "אין") + "."
-                else "הכול עובר דרך השרת. אין מפתחות בטלפון.",
-                color = HColors.Parchment, fontSize = 14.sp
-            )
             if (!AiClient.enabled) {
                 Text("אין אף מפתח. הכל עובד בלי בינה מלאכותית.", color = HColors.Ember, fontSize = 14.sp)
-            } else {
-                val first = AiClient.orderFor(choice).firstOrNull()
-                if (first != null) {
-                    Text("עונה קודם: ${AiClient.nameHe(first)}.", color = HColors.Parchment, fontSize = 14.sp)
-                }
             }
             Spacer(Modifier.height(4.dp))
             val p = lastProvider
@@ -134,28 +113,6 @@ fun AiSettingsCard() {
                 Text(m, color = HColors.Parchment, fontSize = 14.sp)
             }
         }
-    }
-}
-
-@Composable
-private fun ProviderOption(label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    if (selected) {
-        Button(
-            onClick = onClick,
-            shape = RoundedCornerShape(24.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = HColors.Gold, contentColor = HColors.Ink),
-            modifier = modifier.height(44.dp)
-        ) { Text(label, fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1) }
-    } else {
-        OutlinedButton(onClick = onClick, shape = RoundedCornerShape(24.dp), modifier = modifier.height(44.dp)) {
-            Text(label, color = HColors.Parchment, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1)
-        }
-    }
-}
-
-private fun setProvider(scope: kotlinx.coroutines.CoroutineScope, value: String) {
-    scope.launch {
-        AppGraph.prefs.update { it.copy(aiProvider = value) }
     }
 }
 

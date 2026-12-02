@@ -59,13 +59,12 @@ object AiClient {
         return orderFor(choice)
     }
 
-    fun orderFor(choice: String): List<Provider> {
-        val all = when (choice) {
-            "gemini" -> listOf(Provider.GEMINI, Provider.CLAUDE)
-            else -> listOf(Provider.CLAUDE, Provider.GEMINI) // "auto" and "claude"
-        }
-        return all.filter { isEnabled(it) }
-    }
+    /**
+     * Only Gemini (owner request 2026-12-02: the Claude account is gone). Every call used to try Claude first and
+     * wait for it to fail; the old choice in the profile ("claude" / "auto") no longer matters.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    fun orderFor(choice: String): List<Provider> = listOf(Provider.GEMINI).filter { isEnabled(it) }
 
     fun isEnabled(p: Provider): Boolean = AiProxy.ON || hasLocalKey(p)
 
