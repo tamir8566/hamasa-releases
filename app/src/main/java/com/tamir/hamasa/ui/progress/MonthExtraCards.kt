@@ -51,7 +51,7 @@ private fun signedPct(v: Float): String {
  */
 @Composable
 internal fun MonthEnergyCard(t: EnergyTotals) {
-    Card(shape = ExtraCardShape, colors = CardDefaults.cardColors(containerColor = HColors.SlateLight), border = BorderStroke(2.dp, HColors.GoldDeep)) {
+    Card(shape = ExtraCardShape, colors = CardDefaults.cardColors(containerColor = HColors.SlateLight), border = BorderStroke(2.dp, HColors.Ember)) {
         Column(Modifier.fillMaxWidth().padding(16.dp).testTag("month_energy"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("שרפת מול אכלת", color = HColors.Gold, style = MaterialTheme.typography.titleLarge)
             if (t.days <= 0) {
@@ -102,7 +102,7 @@ internal fun MonthEnergyCard(t: EnergyTotals) {
 /** "ההתקדמות בתרגילים": every exercise he did on two days or more this month, with a small graph and the change in percent. */
 @Composable
 internal fun MonthProgressCard(rows: List<MonthProgress.Row>) {
-    Card(shape = ExtraCardShape, colors = CardDefaults.cardColors(containerColor = HColors.SlateLight), border = BorderStroke(2.dp, HColors.GoldDeep)) {
+    Card(shape = ExtraCardShape, colors = CardDefaults.cardColors(containerColor = HColors.SlateLight), border = BorderStroke(2.dp, HColors.Sky)) {
         Column(Modifier.fillMaxWidth().padding(16.dp).testTag("month_progress"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("ההתקדמות בתרגילים", color = HColors.Gold, style = MaterialTheme.typography.titleLarge)
             if (rows.isEmpty()) {

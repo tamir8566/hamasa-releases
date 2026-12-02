@@ -3,7 +3,8 @@ package com.tamir.hamasa.flows
 /*
  * The "wrapped" stories of the weekly and monthly summaries (ui/common/WrappedStory, domain/game/WrappedText).
  *  1. wrappedWeekTaps     the weekly story: 10 slides, tapping the right half advances, the left half returns.
- *  2. wrappedMonthSlides  the monthly story: 9 slides, Hebrew only, the weight slide follows the goal direction.
+ *  2. wrappedMonthSlides  the monthly story: 10 slides, Hebrew only, the weight slide follows the goal direction,
+ *                         the lifted-weight slide says tons and a comparison.
  * Images: build/screenshots/flows/wrapped_week_01.png (cover), wrapped_week_02.png (sessions), wrapped_month_01.png.
  */
 
@@ -115,17 +116,19 @@ class WrappedFlowsTest {
         val s = MonthSummary(
             month = YearMonth.of(2026, 10), kgChange = -1.8f, startKg = 101.2f, endKg = 99.4f, sessions = 14, records = 5,
             bossesDefeated = listOf("שומר השער", "המפלצת של יום שני"), badges = listOf("ברזל ראשון", "שבוע מלא"),
-            bestStreak = 12, kcalAvg = 2_380, kcalDays = 26, kcalGoal = 2_300
+            bestStreak = 12, kcalAvg = 2_380, kcalDays = 26, kcalGoal = 2_300, liftedKg = 99_600.0
         )
         val cut = MonthlyWrapped.slides(s, "אוקטובר", GoalDirection.CUT, "חודש טוב. לא מושלם. טוב מספיק כדי להמשיך.")
-        assertEquals("[$flow] nine slides", 9, cut.size)
+        assertEquals("[$flow] ten slides", 10, cut.size)
         for (x in cut) assertTrue("[$flow] hebrew only: ${x.kicker}", hebrewOnly(x.kicker) && hebrewOnly(x.big) && hebrewOnly(x.line) && hebrewOnly(x.sub))
         assertEquals("[$flow] weight big", "1.8", cut[1].big)
         assertTrue("[$flow] cutting: losing is good", cut[1].line.contains("בכיוון הנכון"))
         val gain = MonthlyWrapped.slides(s, "אוקטובר", GoalDirection.GAIN, "")
         assertTrue("[$flow] gaining: losing is not", gain[1].line.contains("לא הכיוון"))
-        assertTrue("[$flow] two bosses", cut[4].big.contains("\n"))
-        assertTrue("[$flow] kcal within 100 is exact", cut[7].line.contains("דייקת"))
+        assertEquals("[$flow] lifted in tons", "99.6 טון", cut[3].big)
+        assertTrue("[$flow] lifted compared: 99.6 t / 12 t buses", cut[3].sub.contains("8.3 אוטובוסים עירוניים"))
+        assertTrue("[$flow] two bosses", cut[5].big.contains("\n"))
+        assertTrue("[$flow] kcal within 100 is exact", cut[8].line.contains("דייקת"))
 
         composeRule.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

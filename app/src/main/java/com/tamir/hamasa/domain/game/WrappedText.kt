@@ -48,6 +48,20 @@ object WrappedText {
         return Slide("נפח", n(k), line, sub)
     }
 
+    /** The month's lifted weight, compared to something he can picture (see LiftCompare). */
+    fun monthLift(kg: Double): Slide {
+        val c = com.tamir.hamasa.domain.progress.LiftCompare
+        val r = c.compare(kg)
+        val sub = if (r == null) "" else "כמו ${r.main.text}." + (r.second?.let { " או ${it.text}." } ?: "")
+        return Slide(
+            "הרמת החודש",
+            if (kg <= 0.0) "0" else c.amountText(kg),
+            c.lineHe(kg),
+            sub,
+            bigSmall = kg > 0.0
+        )
+    }
+
     fun records(n: Int): Slide = Slide(
         "שיאים חדשים", n.toString(),
         when {

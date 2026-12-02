@@ -27,7 +27,11 @@ data class MonthSummary(
     /** Average daily kcal over days with logged meals; 0 = no meals logged. */
     val kcalAvg: Int,
     val kcalDays: Int,
-    val kcalGoal: Int
+    val kcalGoal: Int,
+    /** Weight x reps of every finished set with a weight, in kilograms ("כמה הרמתי החודש"). */
+    val liftedKg: Double = 0.0,
+    /** The same for the month before, to compare with; 0 = nothing to compare with. */
+    val liftedPrevKg: Double = 0.0
 ) {
     val isEmpty: Boolean get() = sessions == 0 && kgChange == null && kcalDays == 0 && badges.isEmpty()
 }
@@ -62,7 +66,13 @@ object MonthlyStats {
 
         val sessions = db.sessions().doneSessionsOnce().filter { it.dateEpochDay in from..to }
         var records = 0
-        for (s in sessions) records += db.sessions().setsForOnce(s.id).count { it.isPr }
+        var liftedSum = 0.0
+        for (s in sessions) {
+            val sets = db.sessions().setsForOnce(s.id)
+            records += sets.count { it.isPr }
+            liftedSum += liftedOf(sets)
+        }
+        val liftedPrev = runCatching { lifted(m.minusMonths(1)) }.getOrDefault(0.0)
 
         // bosses: weeks whose Sunday falls in the month
         val bosses = db.game().bossesOnce()
@@ -91,7 +101,24 @@ object MonthlyStats {
         val kcalAvg = if (perDay.isEmpty()) 0 else (perDay.values.sum() / perDay.size)
         val goal = AppGraph.prefs.current().kcalGoal
 
-        return MonthSummary(m, kgChange, startKg, endKg, sessions.size, records, bosses, badges, best, kcalAvg, perDay.size, goal)
+        return MonthSummary(m, kgChange, startKg, endKg, sessions.size, records, bosses, badges, best, kcalAvg, perDay.size, goal, liftedSum, liftedPrev)
+    }
+
+    /** Weight x reps of the finished sets that carry a weight (the same rule as the history screens). */
+    fun liftedOf(sets: List<com.tamir.hamasa.data.db.SetLogEntity>): Double =
+        sets.filter { it.completed && it.weight > 0f && it.reps > 0 }.sumOf { it.weight.toDouble() * it.reps.toDouble() }
+
+    /** The month's lifted weight in kilograms, over its finished workouts. */
+    suspend fun lifted(m: YearMonth): Double {
+        val db = AppGraph.db
+        val from = firstDay(m)
+        val to = lastDay(m)
+        var total = 0.0
+        for (s in db.sessions().doneSessionsOnce()) {
+            if (s.dateEpochDay < from || s.dateEpochDay > to) continue
+            total += liftedOf(db.sessions().setsForOnce(s.id))
+        }
+        return total
     }
 
     /** Months that have a photo, a weigh-in or measurements, oldest first. */

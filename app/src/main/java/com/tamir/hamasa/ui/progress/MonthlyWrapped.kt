@@ -20,6 +20,7 @@ object MonthlyWrapped {
             WrappedText.monthCover(monthHe, s.month.year),
             WrappedText.weight(kg, s.startKg, s.endKg, good),
             WrappedText.sessions(s.sessions, week = false),
+            WrappedText.monthLift(s.liftedKg),
             WrappedText.records(s.records),
             WrappedText.bosses(s.bossesDefeated),
             WrappedText.badges(s.badges),
