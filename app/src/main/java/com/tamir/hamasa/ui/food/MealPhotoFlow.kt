@@ -54,6 +54,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -344,9 +345,12 @@ internal fun ReviewItemCard(row: ReviewRow, onChange: (FoodItem) -> Unit, onReca
                 "חלבון ${fmtG(item.proteinG)} · פחמימות ${fmtG(item.carbsG)} · שומן ${fmtG(item.fatG)}",
                 color = HColors.ParchmentDim, style = MaterialTheme.typography.bodyMedium
             )
-            if (item.confidence < 0.5f) Text(com.tamir.hamasa.domain.game.CharacterNames.g("כאן אני פחות בטוח. כדאי לבדוק."), color = HColors.Ember, style = MaterialTheme.typography.labelSmall)
+            // an unknown part of a written meal with no answer yet (owner request 2026-12-02)
+            val unknownPart = item.kcal == 0 && item.confidence == 0f
+            if (unknownPart) Text("לא זיהיתי את זה. אפשר ללחוץ על חישוב, לשנות את השם, או לכתוב קלוריות ביד.", color = HColors.Ember, style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("review_unknown"))
+            else if (item.confidence < 0.5f) Text(com.tamir.hamasa.domain.game.CharacterNames.g("כאן אני פחות בטוח. כדאי לבדוק."), color = HColors.Ember, style = MaterialTheme.typography.labelSmall)
             // the name changed: the numbers still belong to the old name -> recalculate for the new one
-            if (renamed || recalcBusy) {
+            if (renamed || recalcBusy || unknownPart) {
                 Button(
                     onClick = {
                         if (!recalcBusy) {

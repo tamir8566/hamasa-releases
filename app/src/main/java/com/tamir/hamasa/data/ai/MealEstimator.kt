@@ -32,6 +32,11 @@ object MealEstimator {
         object Failed : Result()
     }
 
+    /** One provider's turn for the written parts; the screen waits [PIECES_PER_PROVIDER_MS] x 2 at most. */
+    const val PIECES_PER_PROVIDER_MS = 20_000L
+    /** One provider's turn for a photo, so the second provider still has time inside the screen's wait. */
+    const val PHOTO_PER_PROVIDER_MS = 32_000L
+
     private const val MAX_SIDE = 1024
     private const val JPEG_QUALITY = 80
 
@@ -57,7 +62,7 @@ confidence is 0..1 for how sure you are about the item and its portion.
         if (!AiClient.enabled) return Result.NoKey
         val json = AiClient.generateJson(
             listOf(AiClient.Part.Image(jpeg, "image/jpeg"), AiClient.Part.Text("Estimate this meal.")),
-            system = SYSTEM
+            system = SYSTEM, perProviderMs = PHOTO_PER_PROVIDER_MS
         ) ?: return Result.Failed
         return parse(json)
     }
@@ -72,6 +77,41 @@ confidence is 0..1 for how sure you are about the item and its portion.
             system = SYSTEM
         ) ?: return Result.Failed
         return parse(json)
+    }
+
+    /**
+     * The short instructions for [forPieces]: single foods only, so the cheap model answers well and the request
+     * stays small (owner report 2026-12-02: describing meals used up the AI quota).
+     */
+    private val PIECES_SYSTEM = """
+You give calories and macros of single foods for a Hebrew fitness app in Israel.
+Each numbered line is one food as the user wrote it, sometimes with an amount. Return exactly one item per line, in
+the same order. Use the amount when given; otherwise a typical Israeli portion. Numbers are numbers.
+Answer ONLY with JSON: {"items":[{"name_he":"...","grams":0,"kcal":0,"protein_g":0,"carbs_g":0,"fat_g":0,"confidence":0.0}]}
+""".trimIndent()
+
+    /** Tests only: answers [forPieces] instead of the AI. */
+    @Volatile internal var piecesOverride: (suspend (List<String>) -> List<FoodItem?>?)? = null
+
+    /** True when [forPieces] can be asked (a test answer or the AI). */
+    fun canAnswerPieces(): Boolean = piecesOverride != null || AiClient.enabled
+
+    /**
+     * The parts of a meal text the food base did not know ("תבשיל", "2 בורקס תפוחי אדמה"), in ONE short call to the
+     * cheap model (LITE). One answer per part, in order; null for a part it did not answer. Null when the call failed.
+     */
+    suspend fun forPieces(parts: List<String>): List<FoodItem?>? {
+        if (parts.isEmpty()) return emptyList()
+        piecesOverride?.let { return it(parts) }
+        if (!AiClient.enabled) return null
+        val lines = parts.mapIndexed { i, t -> "${i + 1}. ${t.trim().take(80)}" }.joinToString("\n")
+        val root = AiClient.generateJson(
+            listOf(AiClient.Part.Text(lines)), PIECES_SYSTEM, AiClient.Tier.LITE,
+            temperature = 0.2, maxOutputTokens = 200 + 120 * parts.size, perProviderMs = PIECES_PER_PROVIDER_MS
+        ) ?: return null
+        val r = parse(root)
+        if (r !is Result.Ok) return parts.map { null }
+        return parts.indices.map { i -> r.items.getOrNull(i)?.takeIf { it.kcal > 0 } }
     }
 
     /** Tests only: answers [forItem] instead of the AI. */

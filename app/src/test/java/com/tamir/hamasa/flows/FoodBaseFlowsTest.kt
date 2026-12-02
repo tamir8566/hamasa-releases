@@ -192,8 +192,9 @@ class FoodBaseFlowsTest {
         assertEquals("[$flow] percent written as a word", "קוטג׳ 5%", idx.find("קוטג 5 אחוז")!!.nameHe)
 
         assertNull("[$flow] an unknown food sends the text to the AI", idx.parse("200 גרם חזה עוף ותבשיל של דודה"))
-        assertNull("[$flow] an unclear amount sends the text to the AI", idx.parse("קצת אורז"))
-        assertNull("[$flow] a big bare number is unclear", idx.parse("200 חזה עוף"))
+        // owner request 2026-12-02: free text is understood on the phone as far as it goes
+        assertEquals("[$flow] \"קצת\" is not food: a usual portion of rice", 1, idx.parse("קצת אורז")!!.size)
+        assertEquals("[$flow] a big bare number is grams", 200, idx.parse("200 חזה עוף")!![0].grams)
         assertNull("[$flow] empty text", idx.parse("   "))
     }
 

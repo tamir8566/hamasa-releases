@@ -93,6 +93,9 @@ object FoodBaseStore {
     /** A whole meal text from the base, or null when a word of it is not understood (see [FoodIndex.parse]). */
     fun parse(text: String): List<FoodItem>? = runCatching { index().parse(text) }.getOrNull()
 
+    /** A free meal text as known foods and unknown words (see [FoodIndex.pieces]); null when it holds nothing. */
+    fun pieces(text: String): List<com.tamir.hamasa.domain.food.FoodIndex.Piece>? = runCatching { index().pieces(text) }.getOrNull()
+
     /** AI items with the numbers of the known foods taken from the base. Second value: how many were known. */
     fun applyKnown(items: List<FoodItem>): Pair<List<FoodItem>, Int> =
         runCatching { index().applyKnown(items) }.getOrDefault(Pair(items, 0))

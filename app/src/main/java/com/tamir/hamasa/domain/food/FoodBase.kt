@@ -150,11 +150,27 @@ object FoodText {
     val PORTION_WORDS: Set<String> = setOf(
         "יחידה", "יחידות", "מנה", "מנות", "כוס", "כוסות", "פרוסה", "פרוסות", "חתיכה", "חתיכות",
         "קערה", "קערות", "צלחת", "צלחות", "פחית", "פחיות", "בקבוק", "בקבוקים", "כדור", "כדורים",
-        "משולש", "משולשים", "שקית", "שקיות", "קופסה", "קופסת", "קופסאות"
+        "משולש", "משולשים", "שקית", "שקיות", "קופסה", "קופסת", "קופסאות",
+        "קערת", "צלחת", "מנת", "חתיכת", "פרוסת", "כוסות", "פחית", "בקבוק", "שקית", "גביע", "גביעים", "חבילה", "חבילת"
     )
 
     /** Words between foods that carry no food. */
     val SKIP: Set<String> = setOf("עם", "ו", "וגם", "גם", "אכלתי", "שתיתי", "ועוד", "עוד", "בתוספת", "פלוס", "ליד", "של")
+
+    /**
+     * Words of a free sentence that are not food ("בבוקר אכלתי קצת..."). They end an unknown piece and are dropped
+     * from it; a food name that holds one ("לחם מלא") is still found first, by the longest match.
+     */
+    val FILLER: Set<String> = setOf(
+        "אכלתי", "שתיתי", "נשנשתי", "לקחתי", "היה", "היו", "גם", "קצת", "הרבה", "בערך", "כמעט", "מלא", "מלאה",
+        "בבוקר", "בצהריים", "בצהרים", "בערב", "בלילה", "היום", "אתמול", "ארוחת", "לארוחת", "בארוחת", "בוקר",
+        "צהריים", "צהרים", "ערב", "לפני", "אחרי", "האימון", "אימון", "בבית", "בעבודה", "בחוץ", "ואז", "אז",
+        "סתם", "כזה", "כזאת", "איזה", "איזו", "משהו", "אני", "לי", "שלי", "בסוף", "בתור", "כמו", "ממש", "רק",
+        "על", "ועל", "כל", "כול", "בכל", "מהם", "מהן", "מעל", "בתוך", "במסעדה", "מסעדה", "אמא", "אבא", "סבתא", "סבא", "דודה", "חבר", "חברה", "ביתי", "ביתית", "מהבית", "טעים", "טעימה"
+    )
+
+    /** One-letter Hebrew prefixes glued to a word: ו, ה, ב, ל, מ, ש, כ ("והחומוס", "בפיתה"). */
+    const val PREFIXES = "והבלמשכ"
 
     private fun finalForm(stem: String): String {
         if (stem.isEmpty()) return stem
@@ -230,12 +246,57 @@ class FoodIndex(val facts: List<FoodFact>) {
     private fun findWords(words: List<String>): FoodFact? {
         if (words.contains(",")) return null
         find(words.joinToString(" "))?.let { return it }
-        // "ואורז": the "and" glued to the first word
-        val first = words[0]
-        if (first.length > 2 && first[0] == 'ו') {
-            return find((listOf(first.substring(1)) + words.drop(1)).joinToString(" "))
+        // "ואורז", "והחומוס", "בפיתה": up to two prefix letters glued to the first word
+        var first = words[0]
+        for (k in 0 until 2) {
+            if (first.length <= 2 || first[0] !in FoodText.PREFIXES) break
+            first = first.substring(1)
+            find((listOf(first) + words.drop(1)).joinToString(" "))?.let { return it }
         }
         return null
+    }
+
+    /** Names of one word, for the typo search ([closeTo]). */
+    private val oneWordKeys: List<String> by lazy { byKey.keys.filter { !it.contains(' ') && it.length >= 3 } }
+
+    /**
+     * One mistyped word ("פיטה", "חומס"): the base name one letter away (a letter wrong, missing, extra or two
+     * letters swapped), the same first letter. The usual Hebrew slips weigh less: a missing or extra ו / י, and
+     * letters that sound alike (ט/ת, כ/ק, ס/ש/צ, א/ע, ו/ב, ח/כ). Words under 4 letters and a tie give null: a wrong
+     * food is worse than an unknown one.
+     */
+    fun closeTo(word: String): FoodFact? {
+        val w = FoodText.norm(word)
+        if (w.length < 4 || w.contains(' ') || w.any { it.isDigit() }) return null
+        var best: FoodFact? = null
+        var bestScore = Int.MAX_VALUE
+        var tie = false
+        for (k in oneWordKeys) {
+            if (k[0] != w[0] || kotlin.math.abs(k.length - w.length) > 1) continue
+            val score = slipScore(w, k) ?: continue
+            val f = byKey[k] ?: continue
+            if (score < bestScore) { best = f; bestScore = score; tie = false }
+            else if (score == bestScore && best !== f) tie = true
+        }
+        return if (best == null || tie) null else latest(best)
+    }
+
+    private fun soundAlike(a: Char, b: Char): Boolean = SOUND_ALIKE.any { a in it && b in it }
+
+    /** 1 = letters that sound alike, 2 = a missing or extra ו / י, 3 = any other one-letter slip, null = further. */
+    private fun slipScore(a: String, b: String): Int? {
+        if (a == b) return null
+        if (a.length == b.length) {
+            val diff = a.indices.filter { a[it] != b[it] }
+            if (diff.size == 1) return if (soundAlike(a[diff[0]], b[diff[0]])) 1 else 3
+            if (diff.size == 2 && diff[1] == diff[0] + 1 && a[diff[0]] == b[diff[1]] && a[diff[1]] == b[diff[0]]) return 3
+            return null
+        }
+        val (s, l) = if (a.length < b.length) Pair(a, b) else Pair(b, a)
+        var i = 0
+        while (i < s.length && s[i] == l[i]) i++
+        if (s.substring(i) != l.substring(i + 1)) return null
+        return if (l[i] == 'ו' || l[i] == 'י') 2 else 3
     }
 
     /** Longest food name starting at [from]: the food and how many words it took, or null. */
@@ -248,19 +309,45 @@ class FoodIndex(val facts: List<FoodFact>) {
         return null
     }
 
+    /** [longest], then one mistyped word. */
+    private fun longestOrClose(tokens: List<String>, from: Int): Pair<FoodFact, Int>? {
+        longest(tokens, from)?.let { return it }
+        val t = tokens[from]
+        if (t == "," || t in FoodText.SKIP || t in FoodText.FILLER) return null
+        return closeTo(t)?.let { Pair(it, 1) }
+    }
+
+    /** A part of a free meal text: a food the base knows (computed here), or words it does not know. */
+    sealed class Piece {
+        data class Known(val item: FoodItem) : Piece()
+        /** [words] as he wrote them; [grams] when he gave a weight, [count] when he gave a number; 0 = not given. */
+        data class Unknown(val words: String, val grams: Int = 0, val count: Float = 0f) : Piece() {
+            /** The words with the amount, for the AI and for the review ("2 בורקס", "150 גרם קינואה"). */
+            val text: String
+                get() = when {
+                    grams > 0 -> "$grams גרם $words"
+                    count > 0f -> (if (count == count.toInt().toFloat()) count.toInt().toString() else count.toString()) + " " + words
+                    else -> words
+                }
+        }
+    }
+
     /**
-     * A whole meal text ("200 גרם חזה עוף ואורז, שתי פיתות") as items, ONLY when every word of it is understood:
-     * each food is in the base and each amount is clear. Anything unknown or unclear gives null, and the caller
-     * asks the AI. A food without an amount gets its usual portion.
+     * A whole free meal text ("בבוקר אכלתי 2 פיתות עם חומוס ומשהו של בורקס") as pieces, in order: every food the
+     * base knows (also with a glued prefix or one wrong letter) becomes an item here; the words in between that are
+     * not food become one unknown piece each. Null when the text has nothing at all.
      */
-    fun parse(text: String): List<FoodItem>? {
+    fun pieces(text: String): List<Piece>? {
         val tokens = FoodText.tokens(text)
         if (tokens.isEmpty()) return null
-        val out = ArrayList<FoodItem>()
+        val out = ArrayList<Piece>()
         var i = 0
         while (i < tokens.size) {
             val t = tokens[i]
-            if (t == "," || t in FoodText.SKIP) { i++; continue }
+            if (t == "," || t in FoodText.SKIP || t in FoodText.FILLER) {
+                // a filler word is skipped, unless a food name starts with it ("מלא" alone is not food)
+                if (t == "," || longest(tokens, i) == null) { i++; continue }
+            }
             var amount: Float? = FoodText.number(t)
             // "ושתי פיתות": the "and" glued to the number word
             if (amount == null && t.length > 1 && t[0] == 'ו') amount = FoodText.number(t.substring(1))
@@ -269,7 +356,7 @@ class FoodIndex(val facts: List<FoodFact>) {
                 j = i + 1
                 if (j < tokens.size && tokens[j] == "וחצי") { amount = amount + 0.5f; j++ }
             }
-            if (j >= tokens.size) return null
+            if (j >= tokens.size) break
             var grams: Float? = null
             val unit = FoodText.gramsOf(tokens[j])
             if (unit != null && (amount != null || unit > 1f) && j + 1 < tokens.size) {
@@ -278,33 +365,81 @@ class FoodIndex(val facts: List<FoodFact>) {
                 j++
             }
             while (j < tokens.size && tokens[j] == "של") j++
-            if (j >= tokens.size) return null
-            var hit = longest(tokens, j)
+            if (j >= tokens.size) break
+            // a big bare number before a food is a weight: "150 אורז" = 150 grams
+            if (grams == null && amount != null && amount > MAX_BARE_COUNT) { grams = amount; amount = null }
+            var hit = longestOrClose(tokens, j)
             if (hit == null && grams == null && tokens[j] in FoodText.PORTION_WORDS && j + 1 < tokens.size) {
                 // "כוס אורז", "2 פרוסות לחם מלא": the word only says "a portion"
                 var k = j + 1
                 while (k < tokens.size && tokens[k] == "של") k++
-                if (k >= tokens.size) return null
-                hit = longest(tokens, k)
-                j = k
-            }
-            if (hit == null) return null
-            val fact = hit.first
-            val g = when {
-                grams != null -> grams
-                amount != null -> {
-                    // a bare number is a count of portions; a big bare number is unclear (grams? pieces?)
-                    if (amount > MAX_BARE_COUNT) return null
-                    amount * fact.portionG
+                if (k < tokens.size) {
+                    val h = longestOrClose(tokens, k)
+                    if (h != null) { hit = h; j = k }
                 }
-                else -> fact.portionG.toFloat()
             }
-            val gi = g.roundToInt()
-            if (gi < 1 || gi > 5000) return null
-            out.add(fact.item(gi))
-            i = j + hit.second
+            if (hit != null) {
+                val fact = hit.first
+                var end = j + hit.second
+                // the weight after the food: "אנטריקוט 300 גרם"
+                if (grams == null && amount == null && end + 1 < tokens.size) {
+                    val n = FoodText.number(tokens[end])
+                    val u = FoodText.gramsOf(tokens[end + 1])
+                    if (n != null && u != null) { grams = n * u; end += 2 }
+                }
+                val g = when {
+                    grams != null -> grams
+                    amount != null -> amount * fact.portionG
+                    else -> fact.portionG.toFloat()
+                }
+                out.add(Piece.Known(fact.item(g.roundToInt().coerceIn(1, 5000))))
+                i = end
+                continue
+            }
+            // not food the base knows: collect the words up to the next comma, joining word, amount or known food
+            val words = ArrayList<String>()
+            var k = j
+            while (k < tokens.size) {
+                val w = tokens[k]
+                // "של" joins the words of one dish ("תבשיל של סבתא"); the other joining words end the piece
+                if (w == "," || (w in FoodText.SKIP && w != "של")) break
+                if (k > j && (FoodText.number(w) != null || (w.length > 1 && w[0] == 'ו' && FoodText.number(w.substring(1)) != null))) break
+                if (k > j) {
+                    val next = longest(tokens, k)
+                    if (next != null) {
+                        // "פשטידת ברוקולי": a known food right after unknown words is part of the same dish
+                        if (words.isNotEmpty() && tokens[k - 1] == words.last() || (words.isNotEmpty() && tokens[k - 1].endsWith(words.last()))) {
+                            for (x in k until k + next.second) words.add(tokens[x])
+                            k += next.second
+                        }
+                        break
+                    }
+                }
+                if (w !in FoodText.FILLER && w !in FoodText.PORTION_WORDS) {
+                    // "ותבשיל": the "and" glued to the first word goes ("וופל" keeps its double letter)
+                    val clean = if (words.isEmpty() && w.length >= 4 && w[0] == 'ו' && w[1] != 'ו') w.substring(1) else w
+                    words.add(clean)
+                }
+                k++
+            }
+            while (words.isNotEmpty() && words.last() == "של") words.removeAt(words.size - 1)
+            if (k == j) k = j + 1
+            if (words.isNotEmpty()) {
+                out.add(Piece.Unknown(words.joinToString(" "), grams?.roundToInt()?.coerceIn(0, 5000) ?: 0, amount ?: 0f))
+            }
+            i = k
         }
         return if (out.isEmpty() || out.size > MAX_ITEMS) null else out
+    }
+
+    /**
+     * A whole meal text as items, ONLY when every food in it is known (see [pieces]); null otherwise.
+     * A food without an amount gets its usual portion.
+     */
+    fun parse(text: String): List<FoodItem>? {
+        val p = pieces(text) ?: return null
+        if (p.any { it is Piece.Unknown }) return null
+        return p.map { (it as Piece.Known).item }
     }
 
     /**
@@ -324,6 +459,7 @@ class FoodIndex(val facts: List<FoodFact>) {
     }
 
     companion object {
+        private val SOUND_ALIKE = listOf("טת", "כק", "סש", "אע", "וב", "חכ")
         const val MAX_WORDS = 6
         const val MAX_ITEMS = 12
         const val MAX_BARE_COUNT = 12f

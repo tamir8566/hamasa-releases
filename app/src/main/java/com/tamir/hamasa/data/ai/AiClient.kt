@@ -2,6 +2,8 @@ package com.tamir.hamasa.data.ai
 
 import android.util.Log
 import com.tamir.hamasa.data.AppGraph
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /**
@@ -104,7 +106,15 @@ object AiClient {
     }
 
     /** JSON answer parsed to a JSONObject (strips ``` fences and any text around the object). Falls back like [generate]. */
-    suspend fun generateJson(parts: List<Part>, system: String? = null, tier: Tier = Tier.MAIN, temperature: Double = 0.4, maxOutputTokens: Int = 8192): JSONObject? {
+    suspend fun generateJson(
+        parts: List<Part>, system: String? = null, tier: Tier = Tier.MAIN, temperature: Double = 0.4, maxOutputTokens: Int = 8192,
+        /**
+         * Longest wait for ONE provider before the next one is tried (0 = no limit). Owner report 2026-12-02: a
+         * slow first provider used the whole wait of the meal screen, so the second one never got a turn and the
+         * meal showed "no answer" although the server was fine.
+         */
+        perProviderMs: Long = 0L
+    ): JSONObject? {
         val providers = order()
         if (providers.isEmpty()) {
             lastError = "no key"
@@ -112,7 +122,13 @@ object AiClient {
         }
         val errors = ArrayList<String>()
         for (p in providers) {
-            val raw = callOne(p, parts, system, true, tier, temperature, maxOutputTokens)
+            val raw = if (perProviderMs <= 0L) callOne(p, parts, system, true, tier, temperature, maxOutputTokens) else {
+                val job = AppGraph.scope.async { runCatching { callOne(p, parts, system, true, tier, temperature, maxOutputTokens) }.getOrNull() }
+                withTimeoutOrNull(perProviderMs) { job.await() } ?: run {
+                    if (!job.isCompleted) { job.cancel(); callError = "timeout ${perProviderMs / 1000} s" }
+                    null
+                }
+            }
             if (raw == null) {
                 errors.add(label(p) + ": " + (callError ?: "no answer"))
                 continue

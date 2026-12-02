@@ -67,6 +67,7 @@ import com.tamir.hamasa.data.repo.MealGame
 import com.tamir.hamasa.data.repo.SavedMeal
 import com.tamir.hamasa.data.repo.SavedMeals
 import com.tamir.hamasa.domain.Days
+import com.tamir.hamasa.domain.food.FoodIndex
 import com.tamir.hamasa.domain.food.FoodItem
 import com.tamir.hamasa.domain.food.MacroTargets
 import com.tamir.hamasa.domain.food.Nutrition
@@ -311,22 +312,63 @@ class FoodViewModel : ViewModel() {
         }
     }
 
-    /** "שתי פיתות עם חומוס" -> the same JSON estimate, text only. */
+    /**
+     * A meal written freely ("בבוקר 2 פיתות עם חומוס ותבשיל של אמא"). Owner request 2026-12-02: the whole sentence
+     * used to go to the expensive model and used up the AI quota. Now every food the base knows is computed on the
+     * phone; only the words it does not know go out, in one short call to the cheap model; when there is no answer
+     * they wait in the review with 0 calories, to rename ("חישוב מחדש") or fill in by hand.
+     */
     fun describe(text: String) {
         if (text.isBlank()) return
-        // the food base first: when every food in the text is known, the answer is computed on the phone
-        val local = com.tamir.hamasa.data.food.FoodBaseStore.parse(text)
-        if (local != null) {
-            estimateJob?.cancel()
-            _phase.value = PhotoPhase.Review(local, 0, BASE_NOTE, fromPhoto = false, descriptionHe = text.trim())
+        val desc = text.trim()
+        val pieces = com.tamir.hamasa.data.food.FoodBaseStore.pieces(text)
+        if (pieces == null) {
+            _manualPrefill.value = desc.take(120)
+            openManual(NOTHING_FOUND)
             return
         }
-        if (!aiReady()) { _manualPrefill.value = text.trim().take(120); openManual(NO_KEY); return }
         estimateJob?.cancel()
+        val unknown = pieces.filterIsInstance<FoodIndex.Piece.Unknown>()
+        if (unknown.isEmpty()) {
+            val items = pieces.map { (it as FoodIndex.Piece.Known).item }
+            _phase.value = PhotoPhase.Review(items, 0, BASE_NOTE, fromPhoto = false, descriptionHe = desc)
+            return
+        }
+        if (!MealEstimator.canAnswerPieces()) {
+            _phase.value = PhotoPhase.Review(mergePieces(pieces, null), 0, unknownNote(unknown.size), fromPhoto = false, descriptionHe = desc)
+            return
+        }
         _phase.value = PhotoPhase.Loading(com.tamir.hamasa.domain.game.CharacterNames.g("קורא את התפריט. לאט."))
         estimateJob = viewModelScope.launch {
-            val r = estimateWithTimeout { MealEstimator.fromText(text) }
-            handle(r, fromPhoto = false, description = text.trim())
+            val job = AppGraph.scope.async { runCatching { MealEstimator.forPieces(unknown.map { it.text }) }.getOrNull() }
+            val answers = withTimeoutOrNull(ESTIMATE_TIMEOUT_MS) { job.await() } ?: run { job.cancel(); null }
+            val items = mergePieces(pieces, answers)
+            val missing = unknown.indices.count { answers?.getOrNull(it) == null }
+            val known = pieces.size - unknown.size
+            val note = if (missing > 0) unknownNote(missing) else partsNote(known, unknown.size)
+            _phase.value = PhotoPhase.Review(items, Nutrition.sumKcal(items), note, fromPhoto = false, descriptionHe = desc)
+        }
+    }
+
+    /**
+     * The meal's items in the order he wrote them: known foods as computed, each unknown part as the AI's answer
+     * under HIS words (so saving teaches the base exactly what he writes), or 0 calories when there is no answer.
+     */
+    private fun mergePieces(pieces: List<FoodIndex.Piece>, answers: List<FoodItem?>?): List<FoodItem> {
+        var u = 0
+        return pieces.map { p ->
+            when (p) {
+                is FoodIndex.Piece.Known -> p.item
+                is FoodIndex.Piece.Unknown -> {
+                    val a = answers?.getOrNull(u++)
+                    val name = p.words.take(40)
+                    when {
+                        a == null -> FoodItem(name, p.grams, 0, 0f, 0f, 0f, 0f)
+                        p.grams > 0 && a.grams > 0 && a.grams != p.grams -> a.withGrams(p.grams).copy(nameHe = name)
+                        else -> a.copy(nameHe = name)
+                    }
+                }
+            }
         }
     }
 
@@ -555,10 +597,22 @@ class FoodViewModel : ViewModel() {
         /** A text meal answered by the food base alone. */
         const val BASE_NOTE = "חושב מהמאגר שלך, בלי בינה מלאכותית. כדאי לבדוק את הכמויות לפני השמירה."
 
+        const val NOTHING_FOUND = "לא מצאתי מאכל בטקסט. רושמים ביד."
+
+        /** Parts of a written meal that stayed without numbers. */
+        fun unknownNote(n: Int): String =
+            (if (n == 1) "פריט אחד לא זוהה" else "$n פריטים לא זוהו") +
+                " ונשארו עם 0 קלוריות. אפשר לשנות את השם וללחוץ על חישוב מחדש, או לכתוב קלוריות ביד."
+
+        /** A written meal answered by the base, with the few unknown parts asked in one short call. */
+        fun partsNote(known: Int, asked: Int): String =
+            (if (known > 0) "$known מהמאגר שלך, " else "") + (if (asked == 1) "פריט אחד נשאל" else "$asked נשאלו") +
+                " בקצרה ויישמר במאגר. כדאי לבדוק את הכמויות."
+
         fun baseKnownNote(known: Int, all: Int): String =
             if (known >= all) "כל הפריטים חושבו לפי המאגר שלך." else "$known מתוך $all פריטים חושבו לפי המאגר שלך."
-        /** Longest wait for a photo / text estimate. */
-        const val ESTIMATE_TIMEOUT_MS = 35_000L
+        /** Longest wait for a photo / text estimate: room for both providers (see MealEstimator per-provider turns). */
+        const val ESTIMATE_TIMEOUT_MS = 70_000L
         /** A second camera launch within this time of the first is ignored. */
         const val DOUBLE_LAUNCH_MS = 60_000L
         /** A pending camera file older than this is forgotten (its result never came back). */
