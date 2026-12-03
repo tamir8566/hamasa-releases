@@ -27,10 +27,11 @@ fun plannedLabel(type: SessionType, hour: Int): String =
 fun isAsleep(p: Profile, today: Long): Boolean =
     p.lastActiveDay != 0L && today - p.lastActiveDay >= SLEEP_AFTER_DAYS
 
-/** True when training today would no longer save the current streak (the missed days cannot all be covered). */
+/** True when the streak is at 0 after a missed day, or the missed days not settled yet cannot all be covered. */
 fun isStreakBroken(p: Profile, today: Long): Boolean {
-    if (p.streak <= 0 || p.lastActiveDay == 0L || today - p.lastActiveDay < 2L) return false
-    return StreakRules.onActivity(p.lastActiveDay, today, p.streak, p.shields, p.restWeekUsed).broken
+    if (p.lastActiveDay == 0L || today - p.lastActiveDay < 2L) return false
+    if (p.streak <= 0) return true
+    return StreakRules.onActivity(p.lastActiveDay, p.streakCheckedDay, today, p.streak, p.shields).broken
 }
 
 /** The small next step offered right after the streak broke (spec: "פשוט מציע את הצעד הקטן הבא"). */

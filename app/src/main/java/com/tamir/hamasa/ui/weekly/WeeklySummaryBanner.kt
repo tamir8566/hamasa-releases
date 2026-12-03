@@ -40,7 +40,11 @@ class WeeklySummaryBannerViewModel : ViewModel() {
     init {
         // Stability: the monthly streak shields are granted on the first app open of a month as well
         // (not only at the first workout), so they are there before a day can be missed.
-        viewModelScope.launch { runCatching { AppGraph.game.grantMonthlyShields() } }
+        // Then yesterday's missed day is settled: a shield burns, or the streak resets (StreakRules).
+        viewModelScope.launch {
+            runCatching { AppGraph.game.grantMonthlyShields() }
+            runCatching { AppGraph.game.settleStreak() }
+        }
     }
 }
 

@@ -68,6 +68,11 @@ class MainActivity : ComponentActivity() {
         com.tamir.hamasa.data.repo.EnergyData.syncAutoGoalSoon()
         // home-screen widgets: new day, new line; meals and goals may have changed elsewhere
         Widgets.refreshAll(this)
+        // the streak: monthly shields first, then yesterday's missed day (a shield burns, or the streak resets)
+        lifecycleScope.launch {
+            runCatching { AppGraph.game.grantMonthlyShields() }
+            runCatching { AppGraph.game.settleStreak() }
+        }
     }
 
     override fun onPause() {

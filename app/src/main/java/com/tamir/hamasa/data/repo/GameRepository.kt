@@ -236,6 +236,34 @@ class GameRepository(private val db: AppDatabase, private val prefs: Prefs) {
     }
 
     /**
+     * Settles the missed days up to yesterday (StreakRules): every missed Sunday..Thursday burns a shield, a
+     * missed one with no shield left resets the streak to 0; Friday and Saturday are free. Called when the app
+     * opens, so the shield burns the morning after; each day is settled once (streakCheckedDay).
+     * Returns how many shields burned.
+     */
+    suspend fun settleStreak(today: Long = Days.today(), rnd: Random = Random.Default): Int {
+        val savePercent = equippedBuffs()[BuffType.SHIELD_SAVE] ?: 0f
+        val saveRoll = savePercent > 0f && rnd.nextFloat() * 100f < savePercent
+        var burnedOut = 0
+        prefs.update { p ->
+            if (p.lastActiveDay == 0L) return@update p
+            val from = maxOf(p.lastActiveDay, p.streakCheckedDay) + 1
+            if (from >= today) return@update p
+            val out = StreakRules.cover(from, today, p.streak, p.shields)
+            // One gear roll can keep one of the used shields from burning (not when the streak broke anyway).
+            val burned = if (!out.broken && out.shieldsUsed > 0 && saveRoll) out.shieldsUsed - 1 else out.shieldsUsed
+            burnedOut = burned
+            p.copy(
+                streak = out.streak,
+                bestStreak = maxOf(p.bestStreak, out.streak),
+                shields = (p.shields - burned).coerceAtLeast(0),
+                streakCheckedDay = today - 1
+            )
+        }
+        return burnedOut
+    }
+
+    /**
      * Streak with shield: called once per day with activity.
      * Returns true when a shield covered a missed day AND the equipped SHIELD_SAVE buff kept it
      * from being consumed (the streak is saved either way; the shield just is not decremented).
@@ -246,10 +274,22 @@ class GameRepository(private val db: AppDatabase, private val prefs: Prefs) {
         var shieldSaved = false
         prefs.update { p ->
             if (p.lastActiveDay == day) return@update p
-            // One free rest day per Sunday–Saturday week; any further missed day in that week uses a shield.
-            val out = StreakRules.onActivity(p.lastActiveDay, day, p.streak, p.shields, p.restWeekUsed)
-            // One gear roll can keep one of the used shields from burning.
-            val saved = out.shieldsUsed > 0 && saveRoll
+            // A late workout on a day that was already settled as missed (a watch walk synced the next
+            // morning): the shield that covered it comes back; the day already counts in the streak.
+            if (p.lastActiveDay in 1L until day && day <= p.streakCheckedDay) {
+                val free = StreakRules.isFreeDay(day)
+                val streak = if (p.streak <= 0) 1 else if (free) p.streak + 1 else p.streak
+                return@update p.copy(
+                    streak = streak,
+                    bestStreak = maxOf(p.bestStreak, streak),
+                    shields = if (p.streak > 0 && !free) p.shields + 1 else p.shields,
+                    lastActiveDay = day
+                )
+            }
+            // Missed days not settled yet: each missed Sunday..Thursday burns a shield, Friday/Saturday are free.
+            val out = StreakRules.onActivity(p.lastActiveDay, p.streakCheckedDay, day, p.streak, p.shields)
+            // One gear roll can keep one of the used shields from burning (not when the streak broke anyway).
+            val saved = !out.broken && out.shieldsUsed > 0 && saveRoll
             shieldSaved = saved
             val burned = if (saved) out.shieldsUsed - 1 else out.shieldsUsed
             p.copy(
@@ -257,7 +297,7 @@ class GameRepository(private val db: AppDatabase, private val prefs: Prefs) {
                 bestStreak = maxOf(p.bestStreak, out.streak),
                 lastActiveDay = maxOf(p.lastActiveDay, day),   // clock moved back: keep the later day
                 shields = (p.shields - burned).coerceAtLeast(0),
-                restWeekUsed = out.restWeekUsed
+                streakCheckedDay = maxOf(p.streakCheckedDay, day - 1)
             )
         }
         return shieldSaved
@@ -302,7 +342,7 @@ class GameRepository(private val db: AppDatabase, private val prefs: Prefs) {
     suspend fun advanceLuckChain(day: Long, before: Profile) {
         if (before.lastActiveDay == day) return
         val after = prefs.current()
-        val continued = after.streak > before.streak && before.lastActiveDay > 0L
+        val continued = after.streak > before.streak && before.streak > 0 && before.lastActiveDay > 0L
         val rareOpen = LevelGates.rareChestsOpen(LevelTable.levelFor(after.xp))
         prefs.update { cur ->
             when {

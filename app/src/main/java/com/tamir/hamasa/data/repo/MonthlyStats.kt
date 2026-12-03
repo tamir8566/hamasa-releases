@@ -85,14 +85,13 @@ object MonthlyStats {
             .sortedBy { it.unlockedAtMillis }
             .mapNotNull { BadgeCatalog.byId(it.id)?.nameHe?.let { n -> com.tamir.hamasa.domain.game.Addr.x(n) } }
 
-        // best streak inside the month, with the same rule as the real streak (one free rest day a week, no shields)
+        // best streak inside the month, with the same rule as the real streak (Friday/Saturday free, no shields)
         var best = 0
         var streak = 0
         var last = 0L
-        var restWeek = 0L
         for (d in sessions.map { it.dateEpochDay }.distinct().sorted()) {
-            val o = StreakRules.onActivity(last, d, streak, 0, restWeek)
-            streak = o.streak; restWeek = o.restWeekUsed; last = d
+            val o = StreakRules.onActivity(last, 0L, d, streak, 0)
+            streak = o.streak; last = d
             if (streak > best) best = streak
         }
 

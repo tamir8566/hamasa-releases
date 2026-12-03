@@ -78,8 +78,10 @@ data class Profile(
     val reminderSentDay: Long = 0L,
     /** epochDay the evening close-the-day nudge was last sent. */
     val closeNudgeDay: Long = 0L,
-    /** weekStart (Sunday epochDay) of the week whose free rest day was already used; 0 = none. */
+    /** Not used any more (the old "one free rest day a week" rule); kept so old data still reads. */
     val restWeekUsed: Long = 0L,
+    /** Last epochDay whose missed day was already settled for the streak (shield burned or streak reset). */
+    val streakCheckedDay: Long = 0L,
     // --- stage 1 D: bet on yourself, mood, sounds, shop goal, photo reminder ---
     /** Gold staked at day close on showing up on [betDay]. 0 = no open bet. Already taken from [gold]. */
     val betStake: Int = 0,
@@ -298,6 +300,7 @@ class Prefs(private val context: Context) {
         val reminderSentDay = longPreferencesKey("reminderSentDay")
         val closeNudgeDay = longPreferencesKey("closeNudgeDay")
         val restWeekUsed = longPreferencesKey("restWeekUsed")
+        val streakCheckedDay = longPreferencesKey("streakCheckedDay")
         val betStake = intPreferencesKey("betStake")
         val betDay = longPreferencesKey("betDay")
         val monsterPot = intPreferencesKey("monsterPot")
@@ -429,6 +432,7 @@ class Prefs(private val context: Context) {
             reminderSentDay = p[K.reminderSentDay] ?: 0L,
             closeNudgeDay = p[K.closeNudgeDay] ?: 0L,
             restWeekUsed = p[K.restWeekUsed] ?: 0L,
+            streakCheckedDay = p[K.streakCheckedDay] ?: 0L,
             betStake = p[K.betStake] ?: 0,
             betDay = p[K.betDay] ?: 0L,
             monsterPot = p[K.monsterPot] ?: 0,
@@ -563,6 +567,7 @@ class Prefs(private val context: Context) {
             p[K.reminderSentDay] = n.reminderSentDay
             p[K.closeNudgeDay] = n.closeNudgeDay
             p[K.restWeekUsed] = n.restWeekUsed
+            p[K.streakCheckedDay] = n.streakCheckedDay
             p[K.betStake] = n.betStake
             p[K.betDay] = n.betDay
             p[K.monsterPot] = n.monsterPot

@@ -447,7 +447,7 @@ private fun ShieldCard(shields: Int, gold: Int, busy: Boolean, onBuy: () -> Unit
         Text("מגן רצף", color = HColors.Gold, style = MaterialTheme.typography.titleLarge)
         Spacer(Modifier.height(6.dp))
         Text(
-            "מגן אחד מכסה יום אחד שפספסת: הרצף ממשיך כאילו התאמנת. נשרף אוטומטית ביום הפספוס הראשון.",
+            "מגן אחד מכסה יום אחד שפספסת, מראשון עד חמישי: הרצף ממשיך כאילו התאמנת. נשרף אוטומטית בבוקר שאחרי. שישי ושבת הם ימי מנוחה ולא עולים מגן. בלי מגן, יום שפספסת מאפס את הרצף.",
             color = HColors.Parchment, style = MaterialTheme.typography.bodyLarge
         )
         Spacer(Modifier.height(10.dp))

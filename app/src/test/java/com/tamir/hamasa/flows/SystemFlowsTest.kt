@@ -331,24 +331,67 @@ class SystemFlowsTest {
         shot("decisions")
     }
 
-    // ================================================================== 1a. streak: shield days count, the chain crosses weeks
+    // ================================================================== 1a. streak: shields burn day by day, Friday/Saturday free
 
+    /**
+     * Owner rule 2026-12-03: every missed Sunday..Thursday burns one shield the morning after; with no shield
+     * left a missed day resets the streak to 0 (the shields burn first); Friday and Saturday never cost anything.
+     */
     @Test
     fun streakShieldDaysAndWeeks() {
         flow = "streakShieldDaysAndWeeks"
+        val R = com.tamir.hamasa.domain.game.StreakRules
         val sun = 20758L // Sunday 2026-11-01
-        // Sunday -> Wednesday: Monday is the week's free rest day, Tuesday uses the shield; both count
-        val a = com.tamir.hamasa.domain.game.StreakRules.onActivity(sun, sun + 3, 2, 1, 0L)
-        assertEquals("[$flow] streak with a shield day", 2 + 1 + 1, a.streak)
-        assertEquals("[$flow] one shield used", 1, a.shieldsUsed)
-        // Friday -> Sunday across the week border: Saturday is free, nothing used, the chain goes on
-        val b = com.tamir.hamasa.domain.game.StreakRules.onActivity(sun - 2, sun, 2, 1, 0L)
-        assertEquals("[$flow] chain across the week", 3, b.streak)
-        assertEquals("[$flow] no shield used", 0, b.shieldsUsed)
-        // no shield left for the second missed day: broken
-        val c = com.tamir.hamasa.domain.game.StreakRules.onActivity(sun, sun + 3, 2, 0, 0L)
-        assertEquals("[$flow] broken without a shield", true, c.broken)
-        show { Lines(listOf("shield day counts: ${a.streak}", "across weeks: ${b.streak}", "broken: ${c.broken}")) }
+        // pure rule: Sunday -> Wednesday, Monday and Tuesday missed: two shields, both days count
+        val a = R.onActivity(sun, 0L, sun + 3, 5, 2)
+        assertEquals("[$flow] two shield days count", 5 + 2 + 1, a.streak)
+        assertEquals("[$flow] two shields burned", 2, a.shieldsUsed)
+        // Thursday -> Sunday: Friday and Saturday are free
+        val b = R.onActivity(sun + 4, 0L, sun + 7, 5, 0)
+        assertEquals("[$flow] the weekend costs nothing", 6, b.streak)
+        assertEquals("[$flow] no shield on the weekend", 0, b.shieldsUsed)
+        // one shield for two missed days: it burns, then the streak resets
+        val c = R.onActivity(sun, 0L, sun + 3, 5, 1)
+        assertEquals("[$flow] broken", true, c.broken)
+        assertEquals("[$flow] the shield burned first", 1, c.shieldsUsed)
+        assertEquals("[$flow] starts again at 1 on the workout", 1, c.streak)
+
+        // the real repository, day by day, as the app does it when it opens each morning
+        val log = ArrayList<String>()
+        runBlocking {
+            AppGraph.prefs.update { it.copy(streak = 5, bestStreak = 5, shields = 2, lastActiveDay = sun, streakCheckedDay = 0L) }
+            AppGraph.game.settleStreak(today = sun + 2, rnd = kotlin.random.Random(1))       // Monday missed
+            var p = AppGraph.prefs.current()
+            log.add("Tuesday: streak ${p.streak}, shields ${p.shields}")
+            assertEquals("[$flow] Monday burned a shield", 1, p.shields)
+            assertEquals("[$flow] the streak goes on", 6, p.streak)
+            AppGraph.game.settleStreak(today = sun + 2, rnd = kotlin.random.Random(1))       // the same morning again
+            assertEquals("[$flow] a day is settled once", 1, AppGraph.prefs.current().shields)
+            AppGraph.game.settleStreak(today = sun + 3, rnd = kotlin.random.Random(1))       // Tuesday missed
+            p = AppGraph.prefs.current()
+            log.add("Wednesday: streak ${p.streak}, shields ${p.shields}")
+            assertEquals("[$flow] Tuesday burned the last shield", 0, p.shields)
+            assertEquals("[$flow] still alive", 7, p.streak)
+            AppGraph.game.settleStreak(today = sun + 4, rnd = kotlin.random.Random(1))       // Wednesday missed, no shield
+            p = AppGraph.prefs.current()
+            log.add("Thursday: streak ${p.streak}, shields ${p.shields}")
+            assertEquals("[$flow] no shield: the streak resets", 0, p.streak)
+            assertEquals("[$flow] the best streak stays", 7, p.bestStreak)
+            AppGraph.game.registerActivity(sun + 4, kotlin.random.Random(1))                 // Thursday workout
+            p = AppGraph.prefs.current()
+            log.add("Thursday workout: streak ${p.streak}")
+            assertEquals("[$flow] a new streak starts", 1, p.streak)
+            AppGraph.prefs.update { it.copy(shields = 1) }
+            AppGraph.game.settleStreak(today = sun + 7, rnd = kotlin.random.Random(1))       // Friday, Saturday off
+            p = AppGraph.prefs.current()
+            log.add("Sunday: streak ${p.streak}, shields ${p.shields}")
+            assertEquals("[$flow] the weekend burned nothing", 1, p.shields)
+            assertEquals("[$flow] the streak is kept", 1, p.streak)
+            AppGraph.game.registerActivity(sun + 7, kotlin.random.Random(1))
+            assertEquals("[$flow] Sunday workout continues it", 2, AppGraph.prefs.current().streak)
+            AppGraph.prefs.update { it.copy(streak = 0, bestStreak = 0, shields = 0, lastActiveDay = 0L, streakCheckedDay = 0L) }
+        }
+        show { Lines(log) }
         shot("streak")
     }
 
