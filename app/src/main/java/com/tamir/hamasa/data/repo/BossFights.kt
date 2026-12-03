@@ -8,6 +8,8 @@ import com.tamir.hamasa.data.db.SetLogEntity
 import com.tamir.hamasa.domain.Days
 import com.tamir.hamasa.domain.game.Boss
 import com.tamir.hamasa.domain.game.BossCatalog
+import com.tamir.hamasa.domain.game.BossLimits
+import com.tamir.hamasa.domain.game.StreakRules
 import com.tamir.hamasa.domain.game.BossPhase
 import com.tamir.hamasa.domain.game.BossPhases
 import com.tamir.hamasa.domain.game.BossReturn
@@ -36,7 +38,13 @@ data class BossResult(
     val returningTimes: Int = 0,
     /** "כל בוס נפגע משילוב אחר": how this session matched the boss's weakness, and the weakness line. */
     val grade: WeakGrade = WeakGrade.FULL,
-    val weaknessHe: String = ""
+    val weaknessHe: String = "",
+    /** BossLimits: the session stopped at the end of a phase (one session, one phase). */
+    val stoppedAtPhase: Boolean = false,
+    /** BossLimits: the boss stays at 1 HP until a session with every set done or a record. */
+    val needsFinisher: Boolean = false,
+    /** Phases of this boss (3; a returning boss has 4). */
+    val bands: Int = 3
 )
 
 /**
@@ -47,6 +55,8 @@ data class BossResult(
  *    stability below ("קרבות בוס בשלבים");
  *  - a boss beaten in an earlier week comes back with more HP and its own line (BossReturn, "אויב חוזר");
  *  - rounds per session = 6 + 2 x endurance; hits beyond that do not count;
+ *  - BossLimits (owner 2026-12-03, about three good sessions a boss): one session clears one phase at most (half
+ *    a phase with half the weakness), the last HP needs the finishing blow, missed weekdays heal the boss;
  *  - HP = catalog maxHp x StatEffects.BOSS_HP_SCALE. Rows saved before the round model (maxHp equal to the
  *    catalog value) are scaled up proportionally the first time they are read, so the bar keeps its fill.
  */
@@ -126,32 +136,41 @@ object BossFights {
         // "כל בוס נפגע משילוב אחר": the session (as saved now: DONE, real duration) against the boss's weakness
         val fresh = AppGraph.db.sessions().byId(s.id) ?: s
         val weakness = BossWeakness.forBoss(boss.id)
-        val grade = BossWeakness.grade(weakness, BossFacts.collect(fresh, sets))
+        val facts = BossFacts.collect(fresh, sets)
+        val grade = BossWeakness.grade(weakness, facts)
+        val returning = runCatching { returningTimes(boss, progress.weekEpoch) }.getOrDefault(0)
+        val bands = BossLimits.bands(returning)
         if (grade == WeakGrade.NONE) {
             // no ingredient of the weakness: no damage, but the done screen still says what was missing
             if (progress != AppGraph.db.game().bossForWeekOnce(progress.weekEpoch)) AppGraph.db.game().upsertBoss(progress)
-            val r = runCatching { returningTimes(boss, progress.weekEpoch) }.getOrDefault(0)
-            val ph = BossPhases.phaseOf(progress.hp, progress.maxHp)
+            val ph = BossLimits.phaseOf(progress.hp, progress.maxHp, bands)
             return BossResult(boss.id, boss.nameHe, 0, 0, StatEffects.rounds(stats), progress.hp, progress.hp, progress.maxHp, false,
-                ph, ph, r, grade, weakness.labelHe)
+                ph, ph, returning, grade, weakness.labelHe, bands = bands)
         }
         val (num, den) = BossWeakness.weeklyMult(grade)
         // "קרבות בוס בשלבים": the stat that decides the damage follows the boss's HP (BossPhases)
         val rawBattle = BossPhases.battle(branchesOf(sets), stats, progress.hp, progress.maxHp, sessionHasNoSets = sets.isEmpty(),
-            multNum = num, multDen = den)
-        // "מקצוע לשמביולוק": the warrior adds +1 damage to a gym session that hit (never more than the HP left)
+            multNum = num, multDen = den, bands = bands)
+        // "מקצוע לשמביולוק": the warrior adds +1 damage to a gym session that hit
         val profile = AppGraph.prefs.current()
         val professionBonus = Professions.bossBonus(Professions.active(profile.professionId, profile.xp), s.type, rawBattle.damage)
-            .coerceAtMost((progress.hp - rawBattle.damage).coerceAtLeast(0))
-        val battle = if (professionBonus > 0) {
-            val dealt = rawBattle.damage + professionBonus
-            rawBattle.copy(damage = dealt, phaseAfter = BossPhases.phaseOf((progress.hp - dealt).coerceAtLeast(0), progress.maxHp))
-        } else rawBattle
-        val returning = runCatching { returningTimes(boss, progress.weekEpoch) }.getOrDefault(0)
+            .coerceAtLeast(0)
+        // BossLimits: one session clears one phase at most (half of it with half the weakness); the last HP needs
+        // the finishing blow (every set done, or a record)
+        val cap = BossLimits.capSession(
+            progress.hp, progress.maxHp, bands, rawBattle.damage + professionBonus,
+            full = grade == WeakGrade.FULL,
+            finisher = BossLimits.finisher(facts.hasSets, facts.allSetsDone, facts.record, facts.minutes)
+        )
+        val battle = rawBattle.copy(
+            damage = cap.damage,
+            phaseAfter = BossLimits.phaseOf((progress.hp - cap.damage).coerceAtLeast(0), progress.maxHp, bands)
+        )
         if (battle.damage <= 0) {
             if (progress != AppGraph.db.game().bossForWeekOnce(progress.weekEpoch)) AppGraph.db.game().upsertBoss(progress)
             return BossResult(boss.id, boss.nameHe, 0, 0, battle.rounds, progress.hp, progress.hp, progress.maxHp, false,
-                battle.phaseBefore, battle.phaseAfter, returning, grade, weakness.labelHe)
+                battle.phaseBefore, battle.phaseAfter, returning, grade, weakness.labelHe,
+                stoppedAtPhase = cap.stoppedAtPhase, needsFinisher = cap.needsFinisher, bands = bands)
         }
         val hp = (progress.hp - battle.damage).coerceAtLeast(0)
         val defeated = hp == 0
@@ -167,6 +186,34 @@ object BossFights {
             AppGraph.game.grant(200, 50, "boss:${boss.id}")
         }
         return BossResult(boss.id, boss.nameHe, battle.damage, battle.hits, battle.rounds, progress.hp, hp, progress.maxHp, defeated,
-            battle.phaseBefore, battle.phaseAfter, returning, grade, weakness.labelHe)
+            battle.phaseBefore, battle.phaseAfter, returning, grade, weakness.labelHe,
+            stoppedAtPhase = cap.stoppedAtPhase, needsFinisher = cap.needsFinisher, bands = bands)
+    }
+
+    /**
+     * BossLimits: every missed day Sunday..Thursday of this week (no workout, already over) gives the weekly boss
+     * back 10% of its HP, never past the top of its current phase. Each day is counted once (Prefs.bossHealDay).
+     * Called when the app opens. Returns the HP healed.
+     */
+    suspend fun healMissedDays(today: Long = Days.today()): Int {
+        val p = AppGraph.prefs.current()
+        val from = maxOf(p.lastActiveDay + 1, p.bossHealDay + 1, Days.weekStartOf(today))
+        if (p.bossHealDay != today - 1) AppGraph.prefs.update { it.copy(bossHealDay = maxOf(it.bossHealDay, today - 1)) }
+        if (p.lastActiveDay == 0L || from >= today) return 0
+        var missed = 0
+        var d = from
+        while (d < today) {
+            if (!StreakRules.isFreeDay(d)) missed++
+            d++
+        }
+        if (missed == 0) return 0
+        val (boss, progress) = forDay(today)
+        val stored = AppGraph.db.game().bossForWeekOnce(progress.weekEpoch) ?: return 0
+        if (stored.defeated || progress.defeated || progress.hp >= progress.maxHp) return 0
+        val bands = BossLimits.bands(runCatching { returningTimes(boss, progress.weekEpoch) }.getOrDefault(0))
+        val hp = BossLimits.heal(progress.hp, progress.maxHp, bands, missed)
+        if (hp <= progress.hp) return 0
+        AppGraph.db.game().upsertBoss(progress.copy(hp = hp))
+        return hp - progress.hp
     }
 }

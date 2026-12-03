@@ -44,6 +44,7 @@ class WeeklySummaryBannerViewModel : ViewModel() {
         viewModelScope.launch {
             runCatching { AppGraph.game.grantMonthlyShields() }
             runCatching { AppGraph.game.settleStreak() }
+            runCatching { com.tamir.hamasa.data.repo.BossFights.healMissedDays() }
         }
     }
 }

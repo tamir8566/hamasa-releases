@@ -141,6 +141,7 @@ object RewardsHolder {
         put("rounds", b.rounds); put("hpBefore", b.hpBefore); put("hpAfter", b.hpAfter); put("maxHp", b.maxHp)
         put("defeatedNow", b.defeatedNow); put("phaseBefore", b.phaseBefore.name); put("phaseAfter", b.phaseAfter.name)
         put("returningTimes", b.returningTimes); put("grade", b.grade.name); put("weaknessHe", b.weaknessHe)
+        put("stoppedAtPhase", b.stoppedAtPhase); put("needsFinisher", b.needsFinisher); put("bands", b.bands)
     }
 
     private fun bossFrom(o: JSONObject): BossResult = BossResult(
@@ -157,6 +158,9 @@ object RewardsHolder {
         phaseAfter = runCatching { BossPhase.valueOf(o.optString("phaseAfter")) }.getOrDefault(BossPhase.STRENGTH),
         returningTimes = o.optInt("returningTimes"),
         grade = runCatching { WeakGrade.valueOf(o.optString("grade")) }.getOrDefault(WeakGrade.FULL),
-        weaknessHe = o.optString("weaknessHe", "")
+        weaknessHe = o.optString("weaknessHe", ""),
+        stoppedAtPhase = o.optBoolean("stoppedAtPhase"),
+        needsFinisher = o.optBoolean("needsFinisher"),
+        bands = o.optInt("bands", 3)
     )
 }

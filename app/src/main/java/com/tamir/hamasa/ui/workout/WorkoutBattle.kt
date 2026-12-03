@@ -10,6 +10,7 @@ import com.tamir.hamasa.data.repo.HardBattle
 import com.tamir.hamasa.domain.game.Addr
 import com.tamir.hamasa.domain.game.BossPhase
 import com.tamir.hamasa.domain.game.CharacterNames
+import com.tamir.hamasa.domain.game.BossLimits
 import com.tamir.hamasa.domain.game.BossPhases
 import com.tamir.hamasa.domain.game.BossHints
 import com.tamir.hamasa.domain.game.BossReturn
@@ -44,6 +45,8 @@ data class BossBarState(
     val phaseLine: String? = null,
     /** "אויב חוזר": times beaten in earlier weeks (0 = first meeting). */
     val returningTimes: Int = 0,
+    /** BossLimits: phases of this boss (3; a returning boss has 4). */
+    val bands: Int = 3,
     /** "כל בוס נפגע משילוב אחר": "חולשה: ...", what is present/missing so far, Shambiuluk's hint, the grade now. */
     val weaknessHe: String = "",
     val weaknessStatusHe: String = "",
@@ -90,7 +93,8 @@ class WorkoutBattle(private val sessionId: Long) {
                 weakness = wk
                 val facts = runCatching { BossFacts.collect(s, emptyList()) }.getOrNull()
                 val returning = runCatching { BossFights.returningTimes(boss, progress.weekEpoch) }.getOrDefault(0)
-                val phase = BossPhases.phaseOf(progress.hp, progress.maxHp)
+                val bands = BossLimits.bands(returning)
+                val phase = BossLimits.phaseOf(progress.hp, progress.maxHp, bands)
                 _bar.value = BossBarState(
                     nameHe = boss.nameHe,
                     hp = progress.hp,
@@ -103,8 +107,9 @@ class WorkoutBattle(private val sessionId: Long) {
                     lowerHit = 1 + stats.lower,
                     taunt = if (returning > 0) "\"" + CharacterNames.g(BossReturn.lineHe(boss.id)) + "\"" else Voice.bossTaunt(boss.nameHe),
                     phase = phase,
-                    phaseRule = Addr.x(BossPhases.ruleHe(phase, stats)),
+                    phaseRule = BossLimits.stepHe(progress.hp, progress.maxHp, bands) + ". " + Addr.x(BossPhases.ruleHe(phase, stats)),
                     returningTimes = returning,
+                    bands = bands,
                     weaknessHe = Addr.x(BossWeakness.lineHe(wk)),
                     weaknessStatusHe = if (facts != null) Addr.x(BossWeakness.statusHe(wk, facts)) else "",
                     hintHe = CharacterNames.g(BossHints.forBoss(boss.id)),
@@ -128,16 +133,28 @@ class WorkoutBattle(private val sessionId: Long) {
         val grade = if (wk != null && facts != null) BossWeakness.grade(wk, facts) else cur.grade
         val (num, den) = BossWeakness.weeklyMult(grade)
         val battle = BossPhases.battle(BossFights.branchesOf(sets), stats, cur.startHp, cur.maxHp, sessionHasNoSets = false,
-            multNum = num, multDen = den)
-        val phase = battle.phaseAfter
+            multNum = num, multDen = den, bands = cur.bands)
+        // BossLimits: one session clears one phase at most; the last HP needs every set done or a record
+        val cap = BossLimits.capSession(
+            cur.startHp, cur.maxHp, cur.bands, battle.damage,
+            full = grade == WeakGrade.FULL,
+            finisher = facts != null && BossLimits.finisher(facts.hasSets, facts.allSetsDone, facts.record, facts.minutes)
+        )
+        val hpNow = (cur.startHp - cap.damage).coerceAtLeast(0)
+        val phase = BossLimits.phaseOf(hpNow, cur.maxHp, cur.bands)
         _bar.value = cur.copy(
             grade = grade,
             weaknessStatusHe = if (wk != null && facts != null) Addr.x(BossWeakness.statusHe(wk, facts)) else cur.weaknessStatusHe,
-            hp = (cur.startHp - battle.damage).coerceAtLeast(0),
+            hp = hpNow,
             hits = battle.hits,
             phase = phase,
-            phaseRule = Addr.x(BossPhases.ruleHe(phase, stats)),
-            phaseLine = if (phase != battle.phaseBefore) CharacterNames.gOrNull(BossPhases.enterLineHe(phase)) else null
+            phaseRule = BossLimits.stepHe(hpNow, cur.maxHp, cur.bands) + ". " + Addr.x(BossPhases.ruleHe(phase, stats)),
+            phaseLine = when {
+                cap.needsFinisher -> BossLimits.FINISHER_HE
+                cap.stoppedAtPhase -> BossLimits.STOPPED_HE
+                phase != battle.phaseBefore -> CharacterNames.gOrNull(BossPhases.enterLineHe(phase))
+                else -> null
+            }
         )
     }
 }

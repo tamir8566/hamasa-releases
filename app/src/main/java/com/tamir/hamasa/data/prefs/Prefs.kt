@@ -82,6 +82,8 @@ data class Profile(
     val restWeekUsed: Long = 0L,
     /** Last epochDay whose missed day was already settled for the streak (shield burned or streak reset). */
     val streakCheckedDay: Long = 0L,
+    /** Last epochDay already counted for the weekly boss's healing (BossLimits). */
+    val bossHealDay: Long = 0L,
     // --- stage 1 D: bet on yourself, mood, sounds, shop goal, photo reminder ---
     /** Gold staked at day close on showing up on [betDay]. 0 = no open bet. Already taken from [gold]. */
     val betStake: Int = 0,
@@ -301,6 +303,7 @@ class Prefs(private val context: Context) {
         val closeNudgeDay = longPreferencesKey("closeNudgeDay")
         val restWeekUsed = longPreferencesKey("restWeekUsed")
         val streakCheckedDay = longPreferencesKey("streakCheckedDay")
+        val bossHealDay = longPreferencesKey("bossHealDay")
         val betStake = intPreferencesKey("betStake")
         val betDay = longPreferencesKey("betDay")
         val monsterPot = intPreferencesKey("monsterPot")
@@ -433,6 +436,7 @@ class Prefs(private val context: Context) {
             closeNudgeDay = p[K.closeNudgeDay] ?: 0L,
             restWeekUsed = p[K.restWeekUsed] ?: 0L,
             streakCheckedDay = p[K.streakCheckedDay] ?: 0L,
+            bossHealDay = p[K.bossHealDay] ?: 0L,
             betStake = p[K.betStake] ?: 0,
             betDay = p[K.betDay] ?: 0L,
             monsterPot = p[K.monsterPot] ?: 0,
@@ -568,6 +572,7 @@ class Prefs(private val context: Context) {
             p[K.closeNudgeDay] = n.closeNudgeDay
             p[K.restWeekUsed] = n.restWeekUsed
             p[K.streakCheckedDay] = n.streakCheckedDay
+            p[K.bossHealDay] = n.bossHealDay
             p[K.betStake] = n.betStake
             p[K.betDay] = n.betDay
             p[K.monsterPot] = n.monsterPot

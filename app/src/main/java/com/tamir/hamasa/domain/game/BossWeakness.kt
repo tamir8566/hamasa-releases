@@ -196,7 +196,7 @@ object BossWeakness {
     /** Line for the done screen. */
     fun doneLineHe(g: WeakGrade): String = when (g) {
         WeakGrade.FULL -> "פגעת בחולשה. נזק כפול."
-        WeakGrade.PARTIAL -> "חצי מהחולשה. חצי מהנזק."
+        WeakGrade.PARTIAL -> "חצי מהחולשה. לכל היותר חצי שלב."
         WeakGrade.NONE -> "החולשה לא נפגעה. הוא אפילו לא הסתובב."
     }
 }

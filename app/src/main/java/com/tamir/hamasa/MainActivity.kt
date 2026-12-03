@@ -72,6 +72,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             runCatching { AppGraph.game.grantMonthlyShields() }
             runCatching { AppGraph.game.settleStreak() }
+            // BossLimits: the weekly boss heals on missed Sunday..Thursday days
+            runCatching { com.tamir.hamasa.data.repo.BossFights.healMissedDays() }
         }
     }
 

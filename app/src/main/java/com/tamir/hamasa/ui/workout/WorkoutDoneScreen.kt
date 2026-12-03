@@ -477,7 +477,7 @@ fun WorkoutDoneScreen(sessionId: Long, onClose: () -> Unit, onOpenDetail: () -> 
 
         // Boss fight in rounds
         val boss = rewards?.boss
-        if (boss != null && boss.damage > 0) {
+        if (boss != null && (boss.damage > 0 || boss.needsFinisher)) {
             Card(shape = CardShape, colors = CardDefaults.cardColors(containerColor = HColors.SlateLight), border = BorderStroke(2.dp, if (boss.defeatedNow) HColors.Gold else HColors.Danger)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(boss.nameHe, color = HColors.Danger, style = MaterialTheme.typography.titleLarge)
@@ -498,6 +498,21 @@ fun WorkoutDoneScreen(sessionId: Long, onClose: () -> Unit, onOpenDetail: () -> 
                         com.tamir.hamasa.domain.game.BossPhases.enterLineHe(boss.phaseAfter)?.let { line ->
                             Text(boss.phaseAfter.nameHe + ". " + line, color = HColors.Gold, style = MaterialTheme.typography.bodyMedium)
                         }
+                    }
+                    // BossLimits: one session, one phase; the last HP wants the finishing blow
+                    if (boss.needsFinisher && !boss.defeatedNow) {
+                        Text(
+                            com.tamir.hamasa.domain.game.BossLimits.FINISHER_HE,
+                            color = HColors.Gold, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("boss_needs_finisher")
+                        )
+                    } else if (boss.stoppedAtPhase && !boss.defeatedNow) {
+                        Text(
+                            com.tamir.hamasa.domain.game.BossLimits.STOPPED_HE + " " +
+                                com.tamir.hamasa.domain.game.BossLimits.stepHe(boss.hpAfter, boss.maxHp, boss.bands) + ".",
+                            color = HColors.Gold, style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.testTag("boss_phase_stop")
+                        )
                     }
                     if (boss.defeatedNow) {
                         Text(vm.bossDefeatedLine ?: "הבוס הובס.", color = HColors.Gold, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

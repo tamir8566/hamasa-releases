@@ -68,9 +68,9 @@ object BossPhases {
      * Halves are carried between hits, so two hits of 1 deal 1. The phase of each hit follows the HP as it drops.
      */
     fun battle(setBranches: List<Branch?>, s: TreeModel.Stats, startHp: Int, maxHp: Int, sessionHasNoSets: Boolean,
-               multNum: Int = 1, multDen: Int = 1): Battle {
+               multNum: Int = 1, multDen: Int = 1, bands: Int = 3): Battle {
         val rounds = StatEffects.rounds(s)
-        val before = phaseOf(startHp, maxHp)
+        val before = BossLimits.phaseOf(startHp, maxHp, bands)
         val hitsList: List<Branch?> = if (sessionHasNoSets) List(rounds) { null } else setBranches
         val num = multNum.coerceAtLeast(0)
         val den = multDen.coerceAtLeast(1)
@@ -80,7 +80,7 @@ object BossPhases {
         var carry = 0
         for (b in hitsList) {
             if (hits >= rounds || hp <= 0) break
-            val scaled = damagePerHit(phaseOf(hp, maxHp), b, s) * num + carry
+            val scaled = damagePerHit(BossLimits.phaseOf(hp, maxHp, bands), b, s) * num + carry
             val d = scaled / den
             carry = scaled % den
             damage += d
@@ -88,7 +88,7 @@ object BossPhases {
             hits++
         }
         val dealt = damage.coerceAtMost(startHp.coerceAtLeast(0))
-        return Battle(dealt, hits, rounds, before, phaseOf((startHp - dealt).coerceAtLeast(0), maxHp))
+        return Battle(dealt, hits, rounds, before, BossLimits.phaseOf((startHp - dealt).coerceAtLeast(0), maxHp, bands))
     }
 
     /** What decides the damage right now (coach language, shown under the boss bar). */

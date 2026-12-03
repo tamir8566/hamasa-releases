@@ -40,7 +40,9 @@ object MealGame {
     suspend fun hitMerchant(day: Long): Pair<Int, Boolean>? {
         val (boss, progress) = BossFights.forDay(day)
         if (boss.id != MERCHANT_ID || progress.defeated) return null
-        val dmg = Nutrition.MERCHANT_PHOTO_DAMAGE.coerceAtMost(progress.hp)
+        // BossLimits: a meal never crosses the end of a phase and never deals the finishing blow
+        val bands = com.tamir.hamasa.domain.game.BossLimits.bands(runCatching { BossFights.returningTimes(boss, progress.weekEpoch) }.getOrDefault(0))
+        val dmg = com.tamir.hamasa.domain.game.BossLimits.capOther(progress.hp, progress.maxHp, bands, Nutrition.MERCHANT_PHOTO_DAMAGE)
         if (dmg <= 0) return null
         val hp = progress.hp - dmg
         val defeated = hp == 0
