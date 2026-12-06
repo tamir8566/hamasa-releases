@@ -294,6 +294,7 @@ object CloudSync {
                         runCatching { com.tamir.hamasa.data.health.WatchStore.restoreFromCloud(data) }
                         runCatching { com.tamir.hamasa.data.ai.ChefStore.restoreFromCloud(data) }
                         runCatching { com.tamir.hamasa.data.food.FoodBaseStore.restoreFromCloud(data) }
+                        runCatching { com.tamir.hamasa.data.repo.ExerciseNotes.restoreFromCloud(data) }
                         restored += 1
                     }
                 }
@@ -586,6 +587,8 @@ object CloudSync {
         runCatching { com.tamir.hamasa.data.ai.ChefStore.putCloud(this) }
         // his own rows of the food base (learned foods and hand corrections)
         runCatching { com.tamir.hamasa.data.food.FoodBaseStore.putCloud(this) }
+        // his notes on exercises ("המושב בחור 4")
+        runCatching { com.tamir.hamasa.data.repo.ExerciseNotes.putCloud(this) }
     }
 
     // ---------------------------------------------------------------- json -> entity

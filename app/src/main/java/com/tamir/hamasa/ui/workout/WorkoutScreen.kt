@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -80,6 +81,7 @@ fun WorkoutScreen(sessionId: Long, onFinished: () -> Unit, onAbandon: () -> Unit
     val session by vm.session.collectAsStateWithLifecycle()
     val sets by vm.sets.collectAsStateWithLifecycle()
     val exercises by vm.exercises.collectAsStateWithLifecycle()
+    val exerciseNotes by com.tamir.hamasa.data.repo.ExerciseNotes.notes.collectAsStateWithLifecycle()
     val restRemaining by vm.restRemaining.collectAsStateWithLifecycle()
     val restEnded by vm.restEnded.collectAsStateWithLifecycle()
     val prBanner by vm.prBanner.collectAsStateWithLifecycle()
@@ -229,7 +231,13 @@ fun WorkoutScreen(sessionId: Long, onFinished: () -> Unit, onAbandon: () -> Unit
             val shownGroups: List<Pair<String, List<SetLogEntity>>> = if (isPlanRun) emptyList() else groups
             items(shownGroups, key = { it.first }) { (exerciseId, exerciseSets) ->
                 val exEntity = exercises[exerciseId]
+                val place = shownGroups.indexOfFirst { it.first == exerciseId }
                 ExerciseCard(
+                    note = exerciseNotes[exerciseId],
+                    onSaveNote = { text -> com.tamir.hamasa.data.repo.ExerciseNotes.set(exerciseId, text) },
+                    onMoveUp = if (place > 0) ({ vm.moveExercise(exerciseId, -1) }) else null,
+                    onMoveDown = if (place in 0 until shownGroups.size - 1) ({ vm.moveExercise(exerciseId, 1) }) else null,
+                    onRemoveSet = { set -> vm.removeSet(set) },
                     difficultyLine = if (exEntity != null && exEntity.unit != "sec" && !com.tamir.hamasa.domain.coach.ExerciseCatalog.isMobility(exerciseId)) difficultyLine else null,
                     ghost = ghosts[exerciseId],
                     secretSetId = secretSetId,
@@ -503,9 +511,45 @@ private fun ExerciseCard(
     onEditSet: (SetLogEntity, Int, Float) -> Unit = { _, _, _ -> },
     onSwap: () -> Unit,
     onAddSet: () -> Unit,
-    whyLoad: suspend () -> String
+    whyLoad: suspend () -> String,
+    /** His own note on this exercise, shown in every workout until he changes it (ExerciseNotes). */
+    note: String? = null,
+    onSaveNote: (String) -> Unit = {},
+    /** One place earlier / later in today's order; null = already first / last. */
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    /** Removes a planned set (after a confirm). */
+    onRemoveSet: (SetLogEntity) -> Unit = {}
 ) {
     val allDone = sets.all { it.completed }
+    var editingNote by remember(exerciseId) { mutableStateOf(false) }
+    var removing by remember(exerciseId) { mutableStateOf<SetLogEntity?>(null) }
+    if (editingNote) {
+        ExerciseNoteDialog(
+            name = exercise?.nameHe ?: exerciseId,
+            initial = note.orEmpty(),
+            onSave = { onSaveNote(it); editingNote = false },
+            onDismiss = { editingNote = false }
+        )
+    }
+    val toRemove = removing
+    if (toRemove != null) {
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            containerColor = HColors.SlateLight,
+            titleContentColor = HColors.Parchment,
+            textContentColor = HColors.Parchment,
+            title = { Text("מחיקת סט ${toRemove.setIndex + 1}") },
+            text = { Text("הסט יורד מהאימון של היום. התוכנית של הפעם הבאה לא משתנה.") },
+            confirmButton = {
+                TextButton(
+                    onClick = { onRemoveSet(toRemove); removing = null },
+                    modifier = Modifier.testTag("remove_set_confirm")
+                ) { Text("מחיקה", color = HColors.Danger, fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("ביטול", color = HColors.Parchment) } }
+        )
+    }
     val unit = exercise?.unit ?: "kg"
     val name = exercise?.nameHe ?: exerciseId
     Card(
@@ -543,6 +587,31 @@ private fun ExerciseCard(
                     TextButton(onClick = onSwap) { Text("החלפת תרגיל", color = HColors.Sky, fontWeight = FontWeight.Bold) }
                 }
             }
+            // his note from an earlier workout, and the place of this exercise in today's order
+            if (note != null) {
+                Text(
+                    "ההערה שלך: $note",
+                    Modifier.fillMaxWidth().background(HColors.Parchment, RoundedCornerShape(12.dp))
+                        .clickable { editingNote = true }.padding(10.dp).testTag("exercise_note_$exerciseId"),
+                    color = HColors.Ink, style = MaterialTheme.typography.bodyLarge
+                )
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { editingNote = true }, modifier = Modifier.testTag("exercise_note_edit_$exerciseId")) {
+                    Text(if (note == null) "הוספת הערה" else "עריכת הערה", color = HColors.Sky, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.weight(1f))
+                if (onMoveUp != null) {
+                    TextButton(onClick = onMoveUp, modifier = Modifier.testTag("exercise_up_$exerciseId")) {
+                        Text("להקדים", color = HColors.Gold, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (onMoveDown != null) {
+                    TextButton(onClick = onMoveDown, modifier = Modifier.testTag("exercise_down_$exerciseId")) {
+                        Text("לדחות", color = HColors.Gold, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
             if (isCurrent && !allDone) {
                 ExerciseAnim(exerciseId = exerciseId, modifier = Modifier.fillMaxWidth().height(140.dp))
                 ExerciseHowToBox(exerciseId = exerciseId)
@@ -555,7 +624,8 @@ private fun ExerciseCard(
                 } else if (secret && !SecretSet.revealed(set, sets)) {
                     HiddenSecretSetRow()
                 } else {
-                    SetRow(set = set, unit = unit, enabled = true, secret = secret, prAttempt = !secret && set.id == prAttemptSetId, onComplete = { r, w -> onCompleteSet(set, r, w) })
+                    SetRow(set = set, unit = unit, enabled = true, secret = secret, prAttempt = !secret && set.id == prAttemptSetId, onComplete = { r, w -> onCompleteSet(set, r, w) },
+                        onDelete = { removing = set })
                 }
                 // "צל של אתמול": the matching set of last time (informational only; never changes the target)
                 if (ghost != null && !(secret && !set.completed)) {
@@ -573,6 +643,43 @@ private fun ExerciseCard(
             }
         }
     }
+}
+
+/** His note on an exercise: written now, shown on this exercise in the next workouts. Empty = no note. */
+@Composable
+private fun ExerciseNoteDialog(name: String, initial: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember(initial) { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = HColors.SlateLight,
+        titleContentColor = HColors.Parchment,
+        textContentColor = HColors.Parchment,
+        title = { Text("הערה על $name") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(com.tamir.hamasa.domain.game.Addr.t("תופיע על התרגיל הזה בכל אימון, עד שתשנה או תמחק אותה.", "תופיע על התרגיל הזה בכל אימון, עד שתשני או תמחקי אותה."), style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(com.tamir.hamasa.data.repo.ExerciseNotes.MAX_LEN) },
+                    label = { Text("הערה") },
+                    modifier = Modifier.fillMaxWidth().testTag("exercise_note_field")
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(text) }, modifier = Modifier.testTag("exercise_note_save")) {
+                Text("שמירה", color = HColors.Gold, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            Row {
+                if (initial.isNotBlank()) {
+                    TextButton(onClick = { onSave("") }) { Text("מחיקת ההערה", color = HColors.Danger) }
+                }
+                TextButton(onClick = onDismiss) { Text("ביטול", color = HColors.Parchment) }
+            }
+        }
+    )
 }
 
 @Composable
@@ -691,7 +798,8 @@ private fun cleanWeightInput(v: String): String {
 }
 
 @Composable
-private fun SetRow(set: SetLogEntity, unit: String, enabled: Boolean, secret: Boolean = false, prAttempt: Boolean = false, onComplete: (Int, Float) -> Unit) {
+private fun SetRow(set: SetLogEntity, unit: String, enabled: Boolean, secret: Boolean = false, prAttempt: Boolean = false, onComplete: (Int, Float) -> Unit,
+                   onDelete: (() -> Unit)? = null) {
     val shownReps = if (secret) SecretSet.targetReps(set) else set.targetReps
     var repsText by rememberSaveable(set.id, set.exerciseId, shownReps) { mutableStateOf(shownReps.toString()) }
     var weightText by rememberSaveable(set.id, set.exerciseId, set.targetWeight) { mutableStateOf(formatKg(set.targetWeight)) }
@@ -724,8 +832,14 @@ private fun SetRow(set: SetLogEntity, unit: String, enabled: Boolean, secret: Bo
                     prAttempt -> "יעד: $target · ואז כמה שיותר חזרות נקיות"
                     else -> "יעד: $target"
                 },
+                modifier = Modifier.weight(1f),
                 color = HColors.ParchmentDim, style = MaterialTheme.typography.bodyMedium
             )
+            if (onDelete != null) {
+                TextButton(onClick = onDelete, modifier = Modifier.testTag("remove_set_${set.id}")) {
+                    Text("מחיקה", color = HColors.Danger, style = MaterialTheme.typography.labelLarge)
+                }
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(

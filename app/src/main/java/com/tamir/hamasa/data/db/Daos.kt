@@ -39,6 +39,8 @@ interface SessionDao {
 
     @Insert suspend fun insertSets(sets: List<SetLogEntity>)
     @Update suspend fun updateSet(s: SetLogEntity)
+    /** A planned set removed during the workout; a completed set is never deleted. Returns rows deleted. */
+    @Query("DELETE FROM set_logs WHERE id = :id AND completed = 0") suspend fun deletePlannedSet(id: Long): Int
     @Query("SELECT * FROM set_logs WHERE sessionId = :sessionId ORDER BY id") fun setsFor(sessionId: Long): Flow<List<SetLogEntity>>
     @Query("SELECT * FROM set_logs WHERE sessionId = :sessionId ORDER BY id") suspend fun setsForOnce(sessionId: Long): List<SetLogEntity>
     @Query("SELECT * FROM set_logs WHERE exerciseId = :exerciseId AND completed = 1 ORDER BY id DESC LIMIT :limit") suspend fun recentSetsFor(exerciseId: String, limit: Int): List<SetLogEntity>

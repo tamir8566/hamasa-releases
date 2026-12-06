@@ -1,5 +1,6 @@
 package com.tamir.hamasa.data.repo
 
+import androidx.room.withTransaction
 import com.tamir.hamasa.data.db.AppDatabase
 import com.tamir.hamasa.data.db.Branch
 import com.tamir.hamasa.data.db.ExerciseEntity
@@ -587,6 +588,44 @@ class WorkoutRepository(private val db: AppDatabase, private val prefs: Prefs, p
         val delta = weight * reps - old.weight * old.reps
         if (delta != 0f) prefs.update { it.copy(lifetimeKg = (it.lifetimeKg + delta).coerceAtLeast(0.0)) }
         Unit
+    }
+
+    /**
+     * Owner request 2026-12-06: remove a planned set during the workout. Completed sets stay (their xp and
+     * kilograms were already counted; they can be edited instead). Returns true when a set was removed.
+     */
+    suspend fun deletePlannedSet(set: SetLogEntity): Boolean =
+        !set.completed && db.sessions().deletePlannedSet(set.id) > 0
+
+    /**
+     * Owner request 2026-12-06: change the order of the exercises during the workout. The screen shows exercises
+     * in the order of their first row (rows are read ORDER BY id), so the rows of the session keep their ids and
+     * their contents are rewritten in the new order, in one transaction: no new column, and history keeps the
+     * order he really trained in. [delta] -1 = one place earlier, +1 = one place later.
+     * Returns the old id -> new id of every row whose content moved (for ids held on the screen), empty = no move.
+     */
+    suspend fun moveExercise(sessionId: Long, exerciseId: String, delta: Int): Map<Long, Long> {
+        val rows = db.sessions().setsForOnce(sessionId).sortedBy { it.id }
+        val order = rows.map { it.exerciseId }.distinct().toMutableList()
+        val i = order.indexOf(exerciseId)
+        val j = i + delta
+        if (i < 0 || j < 0 || j >= order.size || i == j) return emptyMap()
+        order.removeAt(i)
+        order.add(j, exerciseId)
+        val byExercise = rows.groupBy { it.exerciseId }
+        val wanted = order.flatMap { byExercise[it].orEmpty() }
+        val ids = rows.map { it.id }
+        val moved = HashMap<Long, Long>()
+        db.withTransaction {
+            for (k in ids.indices) {
+                val r = wanted[k]
+                if (r.id != ids[k]) {
+                    db.sessions().updateSet(r.copy(id = ids[k]))
+                    moved[r.id] = ids[k]
+                }
+            }
+        }
+        return moved
     }
 
     suspend fun swapExercise(sessionId: Long, fromExerciseId: String, toExerciseId: String) {

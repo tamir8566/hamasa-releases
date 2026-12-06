@@ -41,6 +41,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
@@ -741,5 +742,55 @@ class WorkoutFlowsTest {
         val opened = runBlocking { AppGraph.workouts.startSession(customPlan(planned("bench_press", 1, 8, 40f)), 7f, null) }
         assertEquals("[$flow] step 'past midnight': the running workout is kept", lateNight, opened)
         assertEquals("[$flow] step 'past midnight': still ACTIVE", SessionStatus.ACTIVE, runBlocking { AppGraph.db.sessions().byId(lateNight) }?.status)
+    }
+
+    // ================================================================== live edits: remove a set, reorder, a note
+
+    /**
+     * Owner request 2026-12-06, during a workout: remove planned sets, change the order of the exercises, and
+     * write a note on an exercise that shows on it in the next workouts.
+     */
+    @Test
+    fun liveEditsDuringWorkout() {
+        flow = "live_edits"
+        seedBase()
+        com.tamir.hamasa.data.repo.ExerciseNotes.resetForTests()
+        val sessionId = runBlocking {
+            for (s in AppGraph.db.sessions().activeSessionsOnce()) AppGraph.workouts.abandonSession(s.id)
+            AppGraph.workouts.startSession(customPlan(planned("bench_press", 3, 8, 40f), planned("squat", 2, 8, 60f)), 7f, null)
+        }
+        show { WorkoutScreen(sessionId = sessionId, onFinished = {}, onAbandon = {}) }
+        settle(1500)
+        declineEventIfOffered()
+
+        // 1. a note on the bench press
+        tap("note: open", hasTestTag("exercise_note_edit_bench_press"))
+        waitFor("note: dialog open") { exists(hasTestTag("exercise_note_field")) }
+        typeInto("note: type", hasTestTag("exercise_note_field"), "המושב בחור 4")
+        tap("note: save", hasTestTag("exercise_note_save"), settleMs = 600L)
+        assertEquals("[$flow] the note is stored", "המושב בחור 4", com.tamir.hamasa.data.repo.ExerciseNotes.get("bench_press"))
+        node("note: shown on the card", hasTestTag("exercise_note_bench_press"))
+        shot("live_edits_01_note")
+
+        // 2. remove the third bench set
+        val third = sets(sessionId).first { it.exerciseId == "bench_press" && it.setIndex == 2 }
+        tap("remove: the third set", hasTestTag("remove_set_${third.id}"))
+        tap("remove: confirm", hasTestTag("remove_set_confirm"), settleMs = 600L)
+        waitFor("remove: four sets left") { sets(sessionId).size == 4 }
+        assertTrue("[$flow] the third bench set is gone", sets(sessionId).none { it.id == third.id })
+
+        // 3. squat first
+        tap("order: squat one place earlier", hasTestTag("exercise_up_squat"), settleMs = 800L)
+        waitFor("order: squat is first") { sets(sessionId).sortedBy { it.id }.first().exerciseId == "squat" }
+        val ordered = sets(sessionId).sortedBy { it.id }.map { it.exerciseId }
+        assertEquals("[$flow] the new order", listOf("squat", "squat", "bench_press", "bench_press"), ordered)
+        assertEquals("[$flow] the bench sets kept their numbers", listOf(0, 1),
+            sets(sessionId).filter { it.exerciseId == "bench_press" }.map { it.setIndex }.sorted())
+        shot("live_edits_02_order")
+
+        // the next workout: the note is on the bench press again
+        assertEquals("[$flow] the note lasts", "המושב בחור 4", com.tamir.hamasa.data.repo.ExerciseNotes.get("bench_press"))
+        com.tamir.hamasa.data.repo.ExerciseNotes.resetForTests()
+        runBlocking { AppGraph.workouts.abandonSession(sessionId) }
     }
 }

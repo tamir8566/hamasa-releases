@@ -414,6 +414,31 @@ class WorkoutViewModel(val sessionId: Long) : ViewModel() {
         viewModelScope.launch { AppGraph.workouts.addOneSet(sessionId, exerciseId) }
     }
 
+    /** Owner request 2026-12-06: remove a planned set (after the screen asked "למחוק?"). */
+    fun removeSet(set: SetLogEntity) {
+        if (set.completed) return
+        viewModelScope.launch { runCatching { AppGraph.workouts.deletePlannedSet(set) } }
+    }
+
+    /** A move is being saved: a fast second tap waits for it instead of reading half-moved rows. */
+    private var moving = false
+
+    /** Owner request 2026-12-06: one place earlier ([delta] -1) or later (+1) in today's order. */
+    fun moveExercise(exerciseId: String, delta: Int) {
+        if (moving) return
+        moving = true
+        viewModelScope.launch {
+            try {
+                val moved = AppGraph.workouts.moveExercise(sessionId, exerciseId, delta)
+                // the secret set keeps its content, which now lives under another row id
+                val secret = _secretSetId.value
+                if (secret != null) moved[secret]?.let { _secretSetId.value = it }
+            } finally {
+                moving = false
+            }
+        }
+    }
+
     /** Sets whose "סיימתי סט" is being saved right now (a double tap must not complete one twice). */
     private val completingSetIds = HashSet<Long>()
 
