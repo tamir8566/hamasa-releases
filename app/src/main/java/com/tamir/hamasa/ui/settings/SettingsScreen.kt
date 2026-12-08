@@ -54,6 +54,7 @@ import com.tamir.hamasa.data.backup.DataBackup
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.testTag
 import androidx.core.content.FileProvider
 import androidx.compose.material3.Switch
 import androidx.compose.foundation.layout.width
@@ -137,6 +138,31 @@ class SettingsViewModel : ViewModel() {
      * Full JSON export (DataBackup: sessions, sets, weights, meals, badges, inventory, templates, rewards, ledger,
      * measurements...) written to cacheDir/exports and shared as a file, so it can be saved and imported later.
      */
+    /** Owner request 2026-12-08: everything as tables for Excel / Google Sheets, in one ZIP (data/backup/TableExport). */
+    fun exportTables(context: Context) {
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bytes = com.tamir.hamasa.data.backup.TableExport.buildZip()
+                    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+                    File(dir, "hamasa_tables.zip").apply { writeBytes(bytes) }
+                }.getOrNull()
+            }
+            val fail = com.tamir.hamasa.domain.game.Addr.t("הייצוא נכשל. נסה שוב.", "הייצוא נכשל. נסי שוב.")
+            if (file == null) { _message.value = fail; return@launch }
+            val uri = runCatching { FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file) }.getOrNull()
+            if (uri == null) { _message.value = fail; return@launch }
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "application/zip"
+                putExtra(Intent.EXTRA_SUBJECT, "המסע הגדול - כל הנתונים בטבלאות")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            runCatching { context.startActivity(Intent.createChooser(send, "ייצוא לטבלאות").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)) }
+            _message.value = "יצא. קובץ אחד עם טבלה לכל נושא, ועוד גיבוי מלא."
+        }
+    }
+
     fun export(context: Context) {
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
@@ -327,6 +353,10 @@ fun SettingsScreen(onOpenEnergy: () -> Unit = {}) {
         Spacer(Modifier.height(16.dp))
         SectionTitle("נתונים")
         Text("שום דבר לא נלקח ממך. אפשר לייצא לקובץ, ולייבא אותו למכשיר ריק.", color = HColors.ParchmentDim, fontSize = 13.sp)
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { vm.exportTables(context) }, modifier = Modifier.fillMaxWidth().testTag("export_tables")) {
+            Text("ייצוא לטבלאות: אימונים, שקילות, אוכל", color = HColors.Gold, fontWeight = FontWeight.Bold)
+        }
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = { vm.export(context) }, modifier = Modifier.fillMaxWidth()) {
             Text("ייצוא נתונים", color = HColors.Parchment, fontWeight = FontWeight.Bold)

@@ -131,6 +131,9 @@ object DataBackup {
                 put("arm", m.armCm.toDouble()); put("thigh", m.thighCm.toDouble()); put("hips", m.hipsCm.toDouble())
             })
         })
+        // his own food rows and exercise notes (kept outside the database; the import leaves them to the cloud restore)
+        runCatching { com.tamir.hamasa.data.food.FoodBaseStore.putCloud(root) }
+        runCatching { com.tamir.hamasa.data.repo.ExerciseNotes.putCloud(root) }
         return root.toString(2)
     }
 

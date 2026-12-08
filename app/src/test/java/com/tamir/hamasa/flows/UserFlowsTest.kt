@@ -47,6 +47,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
@@ -634,5 +635,56 @@ class UserFlowsTest {
         waitFor("settings: userGender M stored") { runBlocking { AppGraph.prefs.current() }.userGender == "M" }
         assertTrue("[$flow] step 'settings: ata': Addr back to male", !Addr.isFemale())
         shot("02_male")
+    }
+
+    // ================================================================== 8. everything as tables (owner 2026-12-08)
+
+    @Test
+    fun exportTables() {
+        flow = "export_tables"
+        seedBase()
+        val day = Days.today() - 3
+        runBlocking {
+            val id = AppGraph.db.sessions().insert(com.tamir.hamasa.data.db.SessionEntity(
+                dateEpochDay = day, type = com.tamir.hamasa.data.db.SessionType.GYM,
+                status = com.tamir.hamasa.data.db.SessionStatus.DONE, modeId = null, durationSec = 2700, rating = 4))
+            AppGraph.db.sessions().insertSets(listOf(com.tamir.hamasa.data.db.SetLogEntity(sessionId = id, exerciseId = "bench_press",
+                setIndex = 0, targetReps = 8, targetWeight = 62.5f, reps = 8, weight = 62.5f, completed = true)))
+            AppGraph.workouts.logWeight(83.4f, day)
+            AppGraph.db.meals().insert(com.tamir.hamasa.data.db.MealEntity(dateEpochDay = day, atMillis = day * 86_400_000L + 12 * 3_600_000L,
+                description = "חזה עוף, אורז", kcal = 650, proteinG = 48f, carbsG = 70f, fatG = 12f,
+                itemsJson = "[{\"name_he\":\"חזה עוף\",\"grams\":200,\"kcal\":330,\"protein_g\":62,\"carbs_g\":0,\"fat_g\":7}]"))
+        }
+        com.tamir.hamasa.data.repo.ExerciseNotes.set("bench_press", "המושב בחור 4")
+
+        val zip = runBlocking { com.tamir.hamasa.data.backup.TableExport.buildZip() }
+        val files = LinkedHashMap<String, String>()
+        java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(zip)).use { z ->
+            while (true) {
+                val e = z.nextEntry ?: break
+                files[e.name] = z.readBytes().toString(Charsets.UTF_8)
+            }
+        }
+        println("[flow-step] $flow: ${files.keys}")
+        for (name in listOf("אימונים.csv", "סטים.csv", "שקילות.csv", "ארוחות.csv", "פריטים בארוחות.csv", "המאכלים שלי.csv", "הערות על תרגילים.csv", "גיבוי מלא.json")) {
+            assertTrue("[$flow] the zip holds $name", files.containsKey(name))
+        }
+        val date = com.tamir.hamasa.data.backup.TableExport.date(day)
+        assertTrue("[$flow] the CSV opens in Hebrew in Excel (BOM)", files["שקילות.csv"]!!.startsWith("\uFEFF"))
+        assertTrue("[$flow] the weigh-in", files["שקילות.csv"]!!.contains("$date,83.4"))
+        assertTrue("[$flow] the set with the Hebrew exercise name", files["סטים.csv"]!!.lines().any { it.startsWith(date) && it.contains("62.5") && !it.contains("bench_press") })
+        assertTrue("[$flow] the workout row", files["אימונים.csv"]!!.lines().any { it.startsWith(date) && it.contains("מכון") && it.contains(",45,") })
+        assertTrue("[$flow] a description with a comma is quoted", files["ארוחות.csv"]!!.contains("\"חזה עוף, אורז\",650"))
+        assertTrue("[$flow] the meal items", files["פריטים בארוחות.csv"]!!.contains("חזה עוף,200,330"))
+        assertTrue("[$flow] the exercise note", files["הערות על תרגילים.csv"]!!.contains("המושב בחור 4"))
+        assertTrue("[$flow] the full backup has the note too", files["גיבוי מלא.json"]!!.contains("exerciseNotes"))
+        com.tamir.hamasa.data.repo.ExerciseNotes.resetForTests()
+
+        // the button in the settings
+        show { SettingsScreen() }
+        settle(1200)
+        tap("settings: export tables", hasTestTag("export_tables"), settleMs = 1500L)
+        waitFor("settings: export done") { exists(hasText("טבלה לכל נושא", substring = true)) }
+        shot("01_export_tables")
     }
 }
