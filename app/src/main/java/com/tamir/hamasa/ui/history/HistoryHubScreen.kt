@@ -223,6 +223,10 @@ fun HistoryHubScreen(
                 LinkButton("ספר השיאים", HColors.GoldDeep, onOpenRecords, Modifier.weight(1f))
             }
         }
+        item {
+            LinkButton("שינה: ממוצע בכל חודש", androidx.compose.ui.graphics.Color(0xFF6C8CFF),
+                { com.tamir.hamasa.ui.progress.ProgressNav.open(com.tamir.hamasa.ui.sleep.SLEEP_ROUTE) }, Modifier.fillMaxWidth())
+        }
         item { WorkoutCalendar(sessions = sessions, onOpenSession = onOpenSession) }
         item {
             Row(

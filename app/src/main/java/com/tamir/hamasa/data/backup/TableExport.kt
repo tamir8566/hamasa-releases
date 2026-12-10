@@ -120,6 +120,18 @@ object TableExport {
             }
         )
 
+        val nights = runCatching { com.tamir.hamasa.data.repo.MonthlyStats.sleepNights() }.getOrDefault(emptyMap())
+        out["שינה.csv"] = Table(
+            listOf("בוקר", "שעות שינה"),
+            nights.toSortedMap().map { (d, m) -> listOf(date(d), Math.round(m / 6.0) / 10.0) }
+        )
+        out["שינה לפי חודש.csv"] = Table(
+            listOf("חודש", "ממוצע שעות", "לילות"),
+            com.tamir.hamasa.domain.sleep.SleepStats.months(nights).reversed().map {
+                listOf("${it.month.monthValue}/${it.month.year}", Math.round(it.avgMinutes / 6.0) / 10.0, it.nights)
+            }
+        )
+
         out["מדידות.csv"] = Table(
             listOf("תאריך", "מותניים", "חזה", "זרוע", "ירך", "אגן"),
             db.progress().measurementsOnce().sortedBy { it.dateEpochDay }.map {

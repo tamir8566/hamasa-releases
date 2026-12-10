@@ -295,6 +295,7 @@ object CloudSync {
                         runCatching { com.tamir.hamasa.data.ai.ChefStore.restoreFromCloud(data) }
                         runCatching { com.tamir.hamasa.data.food.FoodBaseStore.restoreFromCloud(data) }
                         runCatching { com.tamir.hamasa.data.repo.ExerciseNotes.restoreFromCloud(data) }
+                        runCatching { com.tamir.hamasa.data.health.SleepLog.restoreFromCloud(data) }
                         restored += 1
                     }
                 }
@@ -589,6 +590,8 @@ object CloudSync {
         runCatching { com.tamir.hamasa.data.food.FoodBaseStore.putCloud(this) }
         // his notes on exercises ("המושב בחור 4")
         runCatching { com.tamir.hamasa.data.repo.ExerciseNotes.putCloud(this) }
+        // his sleep night by night (the monthly sleep average)
+        runCatching { com.tamir.hamasa.data.health.SleepLog.putCloud(this) }
     }
 
     // ---------------------------------------------------------------- json -> entity

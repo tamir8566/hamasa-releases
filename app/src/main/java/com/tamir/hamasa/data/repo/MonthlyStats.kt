@@ -31,9 +31,14 @@ data class MonthSummary(
     /** Weight x reps of every finished set with a weight, in kilograms ("כמה הרמתי החודש"). */
     val liftedKg: Double = 0.0,
     /** The same for the month before, to compare with; 0 = nothing to compare with. */
-    val liftedPrevKg: Double = 0.0
+    val liftedPrevKg: Double = 0.0,
+    /** Average minutes asleep over the nights recorded in the month (SleepLog); 0 = none. */
+    val sleepAvgMin: Int = 0,
+    val sleepNights: Int = 0,
+    /** The same average for the month before; 0 = nothing to compare with. */
+    val sleepPrevAvgMin: Int = 0
 ) {
-    val isEmpty: Boolean get() = sessions == 0 && kgChange == null && kcalDays == 0 && badges.isEmpty()
+    val isEmpty: Boolean get() = sessions == 0 && kgChange == null && kcalDays == 0 && badges.isEmpty() && sleepNights == 0
 }
 
 /** One month column of "לפני ואחרי". */
@@ -100,7 +105,20 @@ object MonthlyStats {
         val kcalAvg = if (perDay.isEmpty()) 0 else (perDay.values.sum() / perDay.size)
         val goal = AppGraph.prefs.current().kcalGoal
 
-        return MonthSummary(m, kgChange, startKg, endKg, sessions.size, records, bosses, badges, best, kcalAvg, perDay.size, goal, liftedSum, liftedPrev)
+        val nights = runCatching { sleepNights() }.getOrDefault(emptyMap())
+        val sleep = com.tamir.hamasa.domain.sleep.SleepStats.month(nights, m)
+        val sleepPrev = com.tamir.hamasa.domain.sleep.SleepStats.month(nights, m.minusMonths(1))
+
+        return MonthSummary(m, kgChange, startKg, endKg, sessions.size, records, bosses, badges, best, kcalAvg, perDay.size, goal, liftedSum, liftedPrev,
+            sleepAvgMin = sleep?.avgMinutes ?: 0, sleepNights = sleep?.nights ?: 0, sleepPrevAvgMin = sleepPrev?.avgMinutes ?: 0)
+    }
+
+    /** Every night of sleep on record (SleepLog), after a one-time fill from the old watch data and workouts. */
+    suspend fun sleepNights(): Map<Long, Int> {
+        val fromSessions = AppGraph.db.sessions().doneSessionsOnce()
+            .mapNotNull { s -> s.sleepHours?.let { s.dateEpochDay to it } }.toMap()
+        com.tamir.hamasa.data.health.SleepLog.backfillOnce(fromSessions)
+        return com.tamir.hamasa.data.health.SleepLog.current()
     }
 
     /** Weight x reps of the finished sets that carry a weight (the same rule as the history screens). */

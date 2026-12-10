@@ -298,6 +298,7 @@ fun AppRoot() {
             composable(Routes.BADGES) { WithBack("הישגים", onBack = { nav.popBackStack() }) { BadgesScreen() } }
             composable(Routes.SETTINGS) { WithBack("הגדרות", onBack = { nav.popBackStack() }) { SettingsScreen(onOpenEnergy = { nav.navigate(Routes.ENERGY) }) } }
             composable(Routes.FOOD) { key(reselect[Routes.FOOD] ?: 0) { FoodScreen(onOpenEnergy = { nav.navigate(Routes.ENERGY) }) } }
+            composable(com.tamir.hamasa.ui.sleep.SLEEP_ROUTE) { WithBack("שינה", onBack = { nav.popBackStack() }) { com.tamir.hamasa.ui.sleep.SleepScreen() } }
             composable(Routes.ENERGY) { WithBack("מחשבון אנרגיה", onBack = { nav.popBackStack() }) { com.tamir.hamasa.ui.energy.EnergyScreen() } }
             composable(Routes.SHOP) { WithBack("החנות", onBack = { nav.popBackStack() }) { ShopScreen() } }
             composable(Routes.CUSTOM_EXERCISES) { CustomExercisesScreen(onBack = { nav.popBackStack() }) }

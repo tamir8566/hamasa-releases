@@ -171,6 +171,8 @@ object WatchStore {
 
     /** Adds / replaces nights (wake-up day -> minutes asleep); keeps the last [KEEP_DAYS] days. */
     fun putSleep(nights: Map<Long, Int>, spans: Map<Long, Pair<Long, Long>> = emptyMap()) = update { s ->
+        // kept for good in SleepLog (the monthly sleep average); this store keeps only the last days
+        runCatching { SleepLog.putWatch(nights) }
         val min = Days.today() - KEEP_DAYS
         s.copy(
             sleep = (s.sleep + nights).filterKeys { it >= min },

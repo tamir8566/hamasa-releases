@@ -183,6 +183,7 @@ object WatchSleep {
     suspend fun setManual(hours: Float) {
         val today = Days.today()
         AppGraph.prefs.update { it.copy(sleepDay = today, sleepHoursSet = hours.coerceIn(3f, 10f), sleepManual = true) }
+        runCatching { SleepLog.putManual(today, Math.round(hours.coerceIn(3f, 10f) * 60f)) }
     }
 
     /** Today's slider value from Prefs; null = nothing set today (the screen uses [DEFAULT_HOURS]). */

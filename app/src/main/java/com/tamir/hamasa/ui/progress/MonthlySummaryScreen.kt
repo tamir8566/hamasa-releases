@@ -234,6 +234,7 @@ fun MonthlySummaryScreen(initialYm: Int) {
                 }
             }
 
+            Appear(10) { MonthSleepCard(s.sleepAvgMin, s.sleepNights, s.sleepPrevAvgMin, WeightForecast.monthHe(st.month.minusMonths(1).monthValue)) }
             Appear(10) { MonthEnergyCard(st.energy) }
             Appear(11) { MonthProgressCard(st.progress) }
 
