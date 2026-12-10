@@ -42,7 +42,7 @@ internal fun MonthSleepCard(avgMin: Int, nights: Int, prevAvgMin: Int, prevMonth
         } else {
             Text(SleepStats.clock(avgMin), color = HColors.Ink, fontSize = 40.sp, fontWeight = FontWeight.Black,
                 modifier = Modifier.testTag("month_sleep_avg"))
-            Text("ממוצע של ${SleepStats.hoursHe(avgMin)} בלילה, לפי $nights לילות.", color = HColors.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text("ממוצע של ${SleepStats.hoursHe(avgMin)} בלילה, לפי ${SleepStats.nightsHe(nights)}.", color = HColors.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             if (prevAvgMin > 0) {
                 val d = avgMin - prevAvgMin
                 val line = when {

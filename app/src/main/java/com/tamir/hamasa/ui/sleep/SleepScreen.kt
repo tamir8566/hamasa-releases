@@ -113,7 +113,7 @@ fun SleepScreen() {
                     color = HColors.Ink.copy(alpha = 0.8f), fontSize = 16.sp, fontWeight = FontWeight.Bold
                 )
                 Text(SleepStats.clock(top.avgMinutes), color = HColors.Ink, fontSize = 54.sp, fontWeight = FontWeight.Black)
-                Text("ממוצע של ${SleepStats.hoursHe(top.avgMinutes)} בלילה, לפי ${top.nights} לילות.", color = HColors.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("ממוצע של ${SleepStats.hoursHe(top.avgMinutes)} בלילה, לפי ${SleepStats.nightsHe(top.nights)}.", color = HColors.Ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                 val change = SleepStats.changeMinutes(top, before)
                 if (change != null) {
                     val text = when {
@@ -144,7 +144,7 @@ fun SleepScreen() {
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("${WeightForecast.monthHe(m.month.monthValue)} ${m.month.year}", color = HColors.Parchment, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                    Text("${m.nights} לילות", color = HColors.ParchmentDim, fontSize = 13.sp)
+                    Text(SleepStats.nightsHe(m.nights), color = HColors.ParchmentDim, fontSize = 13.sp)
                 }
                 Text(SleepStats.hoursHe(m.avgMinutes), color = SleepBlue, fontSize = 17.sp, fontWeight = FontWeight.Black)
             }

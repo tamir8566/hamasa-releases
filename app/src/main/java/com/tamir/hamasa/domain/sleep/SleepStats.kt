@@ -42,6 +42,9 @@ object SleepStats {
         }
     }
 
+    /** "לילה אחד", "2 לילות" */
+    fun nightsHe(n: Int): String = if (n == 1) "לילה אחד" else "$n לילות"
+
     /** "6:50" for charts and tiles. */
     fun clock(minutes: Int): String = "${minutes / 60}:${(minutes % 60).toString().padStart(2, '0')}"
 

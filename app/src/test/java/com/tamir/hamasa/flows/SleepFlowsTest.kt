@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -140,6 +141,14 @@ class SleepFlowsTest {
         }
         pump(600)
         waitFor(flow, "the sleep card") { count(hasTestTag("month_sleep")) > 0 }
-        assertTrue("[$flow] 7:00 on the card", count(hasTestTag("month_sleep_avg") and hasText("7:00")) > 0)
+        // the card is clickable, so its texts merge into the card's node
+        assertTrue("[$flow] 7:00 on the card", count(hasTestTag("month_sleep") and hasText("7:00")) > 0)
+        assertTrue("[$flow] the nights", count(hasTestTag("month_sleep") and hasText("לפי 2 לילות", substring = true)) > 0)
+        runCatching {
+            composeRule.onAllNodes(androidx.compose.ui.test.hasScrollAction())[0]
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.ScrollBy) { it(0f, 2600f) }
+        }
+        pump(800)
+        shot("sleep_02_monthly_card")
     }
 }
