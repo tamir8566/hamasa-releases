@@ -400,6 +400,7 @@ class ChefFlowsTest {
     fun chefImportText() {
         val flow = "chefImportText"
         var asked = ""
+        val cookedImport = ArrayList<ChefRecipe>()
         com.tamir.hamasa.data.ai.RecipeImport.override = { src ->
             asked = src
             com.tamir.hamasa.data.ai.RecipeImport.Result.Ok(
@@ -416,7 +417,7 @@ class ChefFlowsTest {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     androidx.compose.material3.Surface(color = com.tamir.hamasa.ui.theme.HColors.Slate) {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
-                            ChefCard(targets = MacroTargets(2400, 180, 240, 70), meals = emptyList(), bodyweightKg = 100f, onCook = { })
+                            ChefCard(targets = MacroTargets(2400, 180, 240, 70), meals = emptyList(), bodyweightKg = 100f, onCook = { r -> cookedImport.add(r) })
                         }
                     }
                 }
@@ -432,31 +433,35 @@ class ChefFlowsTest {
         tap(flow, "read", clickable("קרא את המתכון"))
         waitFor(flow, "form filled") { count(hasText("עוף בצ'ילי ודבש")) > 0 }
         assertTrue("[$flow] the pasted text went to the import", asked.startsWith("text:"))
-        assertTrue("[$flow] kcal filled", count(hasText("610")) > 0)
-        assertTrue("[$flow] servings filled", count(hasSetTextAction() and hasText("4")) > 0)
-        // the whole recipe is 4 × 610 = 2440 kcal; changing the servings re-divides it (2 portions: 1220 each)
-        assertTrue("[$flow] whole recipe line", count(hasText("כל המתכון: 2440 קלוריות, 208 חלבון", substring = true)) > 0)
-        composeRule.onNode(hasSetTextAction() and hasText("לכמה מנות המתכון")).performTextReplacement("2")
-        pump(300)
-        waitFor(flow, "kcal re-divided") { count(hasSetTextAction() and hasText("1220")) > 0 }
-        assertTrue("[$flow] protein re-divided", count(hasSetTextAction() and hasText("104")) > 0)
-        composeRule.onNode(hasSetTextAction() and hasText("לכמה מנות המתכון")).performTextReplacement("4")
-        pump(300)
-        waitFor(flow, "kcal back") { count(hasSetTextAction() and hasText("610")) > 0 }
+        // owner request 2026-12-28: the form is per 100 grams. 4 portions x 420 g = 1680 g, 4 x 610 = 2440 kcal:
+        // 145 kcal, 12.4 protein, 14.3 carbs, 3.8 fat in 100 g
+        assertTrue("[$flow] whole recipe line", count(hasText("כל המתכון: 2440 קלוריות ב-1680 גרם", substring = true)) > 0)
+        assertTrue("[$flow] kcal per 100 g", count(hasSetTextAction() and hasText("145")) > 0)
+        assertTrue("[$flow] protein per 100 g", count(hasSetTextAction() and hasText("12.4")) > 0)
+        assertTrue("[$flow] carbs per 100 g", count(hasSetTextAction() and hasText("14.3")) > 0)
+        assertTrue("[$flow] fat per 100 g", count(hasSetTextAction() and hasText("3.8")) > 0)
+        assertEquals("[$flow] no servings field any more", 0, count(hasSetTextAction() and hasText("לכמה מנות המתכון")))
         pump(300)
         shot("${flow}_01_filled")
         tap(flow, "save", clickable("הוספה לספר"))
         waitFor(flow, "in the book") { ChefStore.inBook("עוף בצ'ילי ודבש")?.liked == true }
         val saved = ChefStore.inBook("עוף בצ'ילי ודבש")!!
-        assertEquals("[$flow] protein kept", 52f, saved.proteinG, 0.01f)
-        assertEquals("[$flow] carbs kept from the import", 60f, saved.carbsG, 0.01f)
+        assertEquals("[$flow] kept for 100 g", 100, saved.grams)
+        assertEquals("[$flow] kcal per 100 g", 145, saved.kcal)
+        assertEquals("[$flow] protein per 100 g", 12.4f, saved.proteinG, 0.01f)
+        assertEquals("[$flow] carbs per 100 g", 14.3f, saved.carbsG, 0.01f)
         assertEquals("[$flow] ingredients kept at the original amounts", listOf("800 גרם חזה עוף", "4 כפות דבש"), saved.ingredientsHe)
-        assertEquals("[$flow] servings kept", 4, saved.servings)
-        // the book shows the recipe with its portion card and the one-portion button
-        tap(flow, "open in book", clickable("עוף בצ'ילי ודבש · 610 קלוריות למנה · אהבת"))
-        waitFor(flow, "portion card") { count(hasText("המתכון מספיק ל-4 מנות")) > 0 }
-        assertTrue("[$flow] portion line", count(hasText("במנה: 610 קלוריות, 52 חלבון.")) > 0)
-        assertTrue("[$flow] one-portion button", count(clickable("הכנתי ואכלתי מנה אחת")) > 0)
+        // the book: the per-100 line, then he writes the grams he ate and sees what it comes to
+        tap(flow, "open in book", clickable("עוף בצ'ילי ודבש · 145 קלוריות ל-100 גרם · אהבת"))
+        waitFor(flow, "per 100 line") { count(hasText("ב-100 גרם: 145 קלוריות · חלבון 12.4 · פחמימות 14.3 · שומן 3.8")) > 0 }
+        composeRule.onNode(hasSetTextAction() and hasText("כמה גרם אכלתי")).performTextReplacement("250")
+        pump(300)
+        waitFor(flow, "the total") { count(hasText("יוצא: 363 קלוריות · חלבון 31 · פחמימות 35.8 · שומן 9.5")) > 0 }
+        pump(300)
+        shot("${flow}_02_per100")
+        tap(flow, "cooked", clickable("הכנתי את זה"))
+        assertEquals("[$flow] the meal is the 250 g he ate", 250, cookedImport.lastOrNull()?.grams)
+        assertEquals("[$flow] its kcal", 363, cookedImport.lastOrNull()?.kcal)
         pump(300)
         shot("${flow}_02_portion")
     }

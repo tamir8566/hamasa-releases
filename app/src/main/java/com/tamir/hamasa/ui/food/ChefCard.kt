@@ -50,6 +50,7 @@ import com.tamir.hamasa.data.ai.Chef
 import com.tamir.hamasa.data.ai.ChefRunner
 import com.tamir.hamasa.data.ai.ChefLine
 import com.tamir.hamasa.data.ai.ChefRecipe
+import com.tamir.hamasa.data.ai.Per100
 import com.tamir.hamasa.data.ai.ChefStore
 import com.tamir.hamasa.data.ai.MealSuggester
 import com.tamir.hamasa.data.db.MealEntity
@@ -241,9 +242,17 @@ private fun RecipeCard(r: ChefRecipe, inBookView: Boolean, onCook: (ChefRecipe) 
                 if (r.kcal > 0) Text("${r.kcal}", style = MaterialTheme.typography.titleMedium, color = HColors.Gold)
             }
             val time = if (r.minutes > 0) " · ${r.minutes} דקות" else ""
-            if (r.kcal > 0) Text(
+            // his own recipes are kept for exactly 100 g: the per-100 line below already says it all
+            val own100 = r.grams == 100 && r.servings == 1
+            if (r.kcal > 0 && !own100) Text(
                 (if (r.servings > 1) "למנה: " else "") + "חלבון ${fmtG(r.proteinG)} · פחמימות ${fmtG(r.carbsG)} · שומן ${fmtG(r.fatG)}$time",
                 color = HColors.ParchmentDim, style = MaterialTheme.typography.labelSmall
+            )
+            if (own100 && r.minutes > 0) Text("${r.minutes} דקות", color = HColors.ParchmentDim, style = MaterialTheme.typography.labelSmall)
+            if (r.grams > 0 && r.kcal > 0) Text(
+                Per100.lineHe(r),
+                color = HColors.Parchment, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("recipe_per100")
             )
             if (r.servings > 1) PortionCard(r)
             if (r.ingredientsHe.isNotEmpty()) {
@@ -256,13 +265,32 @@ private fun RecipeCard(r: ChefRecipe, inBookView: Boolean, onCook: (ChefRecipe) 
             }
             if (r.whyHe.isNotBlank()) Text(r.whyHe, color = HColors.ParchmentDim, style = MaterialTheme.typography.bodyMedium)
 
-            // logs ONE portion (kcal and macros are per portion), whatever the recipe size
+            // owner request 2026-12-28: he writes how many grams he ate, the numbers follow (per 100 g x grams)
+            var eaten by remember(r.nameHe, r.grams) { mutableStateOf(if (r.grams > 0) r.grams.toString() else "") }
+            val eatenG = eaten.toIntOrNull() ?: 0
+            if (r.grams > 0 && r.kcal > 0) {
+                OutlinedTextField(
+                    value = eaten,
+                    onValueChange = { v -> eaten = v.filter { c -> c.isDigit() }.take(4) },
+                    label = { Text("כמה גרם אכלתי") }, singleLine = true,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().testTag("recipe_eaten")
+                )
+                if (eatenG > 0) Text(
+                    Per100.totalHe(Per100.scaled(r, eatenG)),
+                    color = HColors.Gold, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("recipe_eaten_total")
+                )
+            }
             Button(
-                onClick = { ChefStore.cooked(r); onCook(r) },
+                onClick = {
+                    ChefStore.cooked(r)
+                    onCook(if (r.grams > 0 && r.kcal > 0 && eatenG > 0) Per100.scaled(r, eatenG) else r)
+                },
                 modifier = Modifier.fillMaxWidth().height(44.dp),
                 shape = FoodCardShape,
                 colors = ButtonDefaults.buttonColors(containerColor = HColors.Gold, contentColor = HColors.Ink)
-            ) { Text(if (r.servings > 1) "הכנתי ואכלתי מנה אחת" else "הכנתי את זה", fontWeight = FontWeight.Bold) }
+            ) { Text("הכנתי את זה", fontWeight = FontWeight.Bold) }
             if (inBookView) {
                 Row {
                     TextButton(onClick = { onAdapt(r) }) { Text("להתאים להיום", color = HColors.Gold) }
@@ -325,7 +353,8 @@ private fun BookRow(r: ChefRecipe, onCook: (ChefRecipe) -> Unit, onAdapt: (ChefR
         else -> " · אהבת"
     }
     Text(
-        "${r.nameHe}" + (if (r.kcal > 0) " · ${r.kcal} קלוריות" + (if (r.servings > 1) " למנה" else "") else "") + tag,
+        "${r.nameHe}" + (if (r.kcal > 0 && r.grams > 0) " · ${Per100.kcal100(r)} קלוריות ל-100 גרם"
+            else if (r.kcal > 0) " · ${r.kcal} קלוריות" else "") + tag,
         color = HColors.Parchment,
         style = MaterialTheme.typography.bodyLarge,
         modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 6.dp)
@@ -374,29 +403,20 @@ private fun AddRecipeSection() {
     var name by remember { mutableStateOf("") }
     var ingredients by remember { mutableStateOf("") }
     var steps by remember { mutableStateOf("") }
+    // owner request 2026-12-28: his own recipe is kept per 100 grams; when he eats it he writes the grams
     var kcal by remember { mutableStateOf("") }
     var protein by remember { mutableStateOf("") }
-    var servings by remember { mutableStateOf("1") }
+    var carbs by remember { mutableStateOf("") }
+    var fat by remember { mutableStateOf("") }
     var source by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf<String?>(null) }
     // what the import read (minutes are kept from it when he saves)
     var imported by remember { mutableStateOf<ChefRecipe?>(null) }
-    // the WHOLE recipe's numbers (all portions): the per-portion fields are these divided by the servings, so a
-    // change of the servings count re-divides them (owner feedback 2026-11-08: 5 portions still showed the whole)
+    // the import's whole recipe, for the line under the fields ("כל המתכון: 2440 קלוריות ב-1680 גרם")
     var wholeKcal by remember { mutableStateOf(0f) }
-    var wholeProtein by remember { mutableStateOf(0f) }
-    var wholeCarbs by remember { mutableStateOf(0f) }
-    var wholeFat by remember { mutableStateOf(0f) }
     var wholeGrams by remember { mutableStateOf(0f) }
     val scope = rememberCoroutineScope()
-
-    fun servingsNow(): Int = (servings.toIntOrNull() ?: 1).coerceIn(1, 50)
-    fun showPerPortion() {
-        val n = servingsNow()
-        kcal = if (wholeKcal > 0f) (wholeKcal / n).roundToInt().toString() else ""
-        protein = if (wholeProtein > 0f) (wholeProtein / n).roundToInt().toString() else ""
-    }
 
     fun fill(r: RecipeImport.Result) {
         note = RecipeImport.messageHe(r)
@@ -407,13 +427,16 @@ private fun AddRecipeSection() {
             ingredients = x.ingredientsHe.joinToString("\n")
             steps = x.stepsHe.joinToString("\n")
             val n = x.servings.coerceAtLeast(1)
-            servings = n.toString()
             wholeKcal = x.kcal * n.toFloat()
-            wholeProtein = x.proteinG * n
-            wholeCarbs = x.carbsG * n
-            wholeFat = x.fatG * n
             wholeGrams = x.grams * n.toFloat()
-            showPerPortion()
+            if (x.grams > 0 && x.kcal > 0) {
+                kcal = Per100.kcal100(x).toString()
+                protein = Per100.fmt(Per100.protein100(x))
+                carbs = Per100.fmt(Per100.carbs100(x))
+                fat = Per100.fmt(Per100.fat100(x))
+            } else {
+                kcal = ""; protein = ""; carbs = ""; fat = ""
+            }
         }
     }
 
@@ -493,60 +516,54 @@ private fun AddRecipeSection() {
             value = steps, onValueChange = { steps = it.take(2500) },
             label = { Text("הכנה (כל שלב בשורה, לא חובה)") }, minLines = 3, modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
-            value = servings,
-            onValueChange = { v ->
-                servings = v.filter { c -> c.isDigit() }.take(2)
-                // the whole recipe stays what it is; one portion is now a different share of it
-                if (servings.isNotEmpty()) showPerPortion()
-            },
-            label = { Text("לכמה מנות המתכון") }, singleLine = true, modifier = Modifier.fillMaxWidth()
-        )
-        val n = servingsNow()
         Text(
-            if (wholeKcal > 0f) "כל המתכון: ${wholeKcal.roundToInt()} קלוריות, ${wholeProtein.roundToInt()} חלבון. למטה: למנה אחת מתוך $n."
-            else "המצרכים נשמרים לכל המתכון. הקלוריות והחלבון למטה הם למנה אחת.",
+            when {
+                wholeKcal > 0f && wholeGrams > 0f -> "כל המתכון: ${wholeKcal.roundToInt()} קלוריות ב-${wholeGrams.roundToInt()} גרם. למטה: ל-100 גרם."
+                imported != null && wholeKcal > 0f -> "לא ידוע כמה שוקל המתכון, אז אין ערכים ל-100 גרם. אפשר למלא ביד."
+                else -> "הערכים הם ל-100 גרם. כשאוכלים, כותבים כמה גרם, והחשבון נעשה לבד."
+            },
             color = HColors.ParchmentDim, style = MaterialTheme.typography.bodySmall
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
-                value = kcal,
-                onValueChange = { v ->
-                    kcal = v.filter { c -> c.isDigit() }.take(4)
-                    // a hand-typed per-portion value redefines the whole
-                    wholeKcal = (kcal.toIntOrNull() ?: 0) * servingsNow().toFloat()
-                },
-                label = { Text("קלוריות למנה") }, singleLine = true, modifier = Modifier.weight(1f)
+                value = kcal, onValueChange = { v -> kcal = v.filter { c -> c.isDigit() }.take(4) },
+                label = { Text("קלוריות ל-100 גרם") }, singleLine = true, modifier = Modifier.weight(1f)
             )
             OutlinedTextField(
-                value = protein,
-                onValueChange = { v ->
-                    protein = v.filter { c -> c.isDigit() }.take(3)
-                    wholeProtein = (protein.toIntOrNull() ?: 0) * servingsNow().toFloat()
-                },
-                label = { Text("חלבון למנה בגרם") }, singleLine = true, modifier = Modifier.weight(1f)
+                value = protein, onValueChange = { v -> protein = per100Decimal(v) },
+                label = { Text("חלבון ל-100 גרם") }, singleLine = true, modifier = Modifier.weight(1f)
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = carbs, onValueChange = { v -> carbs = per100Decimal(v) },
+                label = { Text("פחמימות ל-100 גרם") }, singleLine = true, modifier = Modifier.weight(1f)
+            )
+            OutlinedTextField(
+                value = fat, onValueChange = { v -> fat = per100Decimal(v) },
+                label = { Text("שומן ל-100 גרם") }, singleLine = true, modifier = Modifier.weight(1f)
             )
         }
         Button(
             onClick = {
                 val base = imported
-                val n = servingsNow()
+                val k = kcal.toIntOrNull() ?: 0
+                // the numbers are for 100 grams (grams = 100); no kcal = a recipe without numbers
                 val r = ChefRecipe(
                     nameHe = name.trim(),
-                    kcal = kcal.toIntOrNull() ?: 0,
+                    kcal = k,
                     proteinG = protein.toFloatOrNull() ?: 0f,
-                    // carbs, fat and grams: the whole recipe's share for one of the n portions
-                    carbsG = if (wholeCarbs > 0f) ((wholeCarbs / n) * 10f).roundToInt() / 10f else 0f,
-                    fatG = if (wholeFat > 0f) ((wholeFat / n) * 10f).roundToInt() / 10f else 0f,
-                    grams = if (wholeGrams > 0f) (wholeGrams / n).roundToInt() else 0,
+                    carbsG = carbs.toFloatOrNull() ?: 0f,
+                    fatG = fat.toFloatOrNull() ?: 0f,
+                    grams = if (k > 0) 100 else 0,
                     minutes = base?.minutes ?: 0,
                     ingredientsHe = ingredients.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(30),
                     stepsHe = steps.lines().map { it.trim() }.filter { it.isNotEmpty() }.take(30),
-                    servings = n
+                    servings = 1
                 )
                 ChefStore.like(r)
-                name = ""; ingredients = ""; steps = ""; kcal = ""; protein = ""; source = ""; servings = "1"
-                wholeKcal = 0f; wholeProtein = 0f; wholeCarbs = 0f; wholeFat = 0f; wholeGrams = 0f
+                name = ""; ingredients = ""; steps = ""; kcal = ""; protein = ""; carbs = ""; fat = ""; source = ""
+                wholeKcal = 0f; wholeGrams = 0f
                 imported = null; note = null; open = false
             },
             enabled = name.isNotBlank() && !busy,
@@ -555,4 +572,11 @@ private fun AddRecipeSection() {
             colors = ButtonDefaults.buttonColors(containerColor = HColors.Gold, contentColor = HColors.Ink)
         ) { Text("הוספה לספר", fontWeight = FontWeight.Bold) }
     }
+}
+
+/** A number with at most one decimal point, for the per-100 g macro fields. */
+private fun per100Decimal(v: String): String {
+    val s = v.replace(',', '.').filter { it.isDigit() || it == '.' }
+    val i = s.indexOf('.')
+    return (if (i < 0) s else s.substring(0, i + 1) + s.substring(i + 1).replace(".", "").take(1)).take(5)
 }
